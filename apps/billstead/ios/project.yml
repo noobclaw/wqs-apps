@@ -1,0 +1,65 @@
+name: Billstead
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  knownRegions: [en, zh-Hant, zh-Hans, ja, ko, de, fr, es, pt-BR, it]
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    SUPPORTS_MACCATALYST: NO
+targets:
+  Billstead:
+    type: application
+    platform: iOS
+    sources:
+      - path: Billstead
+        excludes: [Resources/Info.plist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.billstead
+        INFOPLIST_FILE: Billstead/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  BillsteadTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - BillsteadTests
+      - path: Billstead.storekit
+        buildPhase: resources
+    dependencies:
+      - target: Billstead
+    settings:
+      base:
+        ENABLE_TESTING_SEARCH_PATHS: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.billstead.tests
+        GENERATE_INFOPLIST_FILE: YES
+  BillsteadUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [BillsteadUITests]
+    dependencies:
+      - target: Billstead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.billstead.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Billstead
+schemes:
+  Billstead:
+    build:
+      targets:
+        Billstead: all
+    test:
+      config: Debug
+      storeKitConfiguration: Billstead.storekit
+      targets:
+        - BillsteadTests
+        - BillsteadUITests
+    archive:
+      config: Release

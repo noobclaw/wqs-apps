@@ -1,0 +1,58 @@
+package com.qunsheng.billstead
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.*
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.util.Base64
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import com.qunsheng.billstead.data.*
+import com.qunsheng.billstead.export.*
+import com.qunsheng.billstead.model.*
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion=35)
+class NativePdfTest {
+    @Test fun TC_PDF_01_02_nativeReadbackAndShare() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val renderer = PdfInvoiceRenderer(ctx)
+        val logo = ByteArrayOutputStream()
+        Bitmap.createBitmap(60,60,Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLUE)
+            compress(Bitmap.CompressFormat.PNG,100,logo)
+        }
+        val profile = Profile(name="Studio",logo=Base64.encodeToString(logo.toByteArray(),Base64.NO_WRAP))
+        for (paper in PaperSize.entries) {
+            val d = Document(number="INV-001",client="東京 Studio",paper=paper,
+                signature="0.1,0.1;0.5,0.95;0.9,0.1")
+            val entry = Entry(d,List(25) { Line(d.id,it,"安裝 Gebäudereinigungsdienstleistung","1","33.33") })
+            val file = renderer.render(entry,profile)
+            assertTrue(file.length()>2048)
+            val text = StringBuilder()
+            PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                assertTrue(pdf.pageCount>=2)
+                repeat(pdf.pageCount) { i ->
+                    pdf.openPage(i).use { page ->
+                        assertEquals(paper.width,page.width)
+                        assertEquals(paper.height,page.height)
+                        val content = page.textContents.joinToString("") { it.text }.filterNot { it.isWhitespace() }
+                        assertTrue(content.contains(d.number))
+                        text.append(content)
+                    }
+                }
+            }
+            assertTrue(text.contains("833.25"))
+            assertFalse(text.contains("watermark",true))
+            assertEquals(Intent.ACTION_CHOOSER,shareIntent(ctx,file,"application/pdf",d.id).action)
+            assertEquals(paper.width*2,renderer.preview(file,0).first.width)
+            file.delete()
+        }
+    }
+}

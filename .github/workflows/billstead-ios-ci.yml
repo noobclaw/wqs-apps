@@ -1,0 +1,87 @@
+name: Billstead iOS CI
+'on':
+  push:
+    branches: [app/billstead, main]
+    paths:
+      - 'apps/billstead/ios/**'
+      - 'apps/billstead/scripts/verify_ios_l10n.py'
+      - '.github/workflows/billstead-ios-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/billstead/ios/**'
+      - 'apps/billstead/scripts/verify_ios_l10n.py'
+      - '.github/workflows/billstead-ios-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check translations, account isolation and icon
+        run: |
+          set -euo pipefail
+          python3 apps/billstead/scripts/verify_ios_l10n.py
+          if grep -riEn '256btc\.com|com\.lauraco|com\.noobclaw|laura|github\.com' apps/billstead/ios; then exit 1; fi
+          cd apps/billstead
+          shasum -a 256 design/icon-v3-a.png ios/Billstead/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          cmp design/icon-v3-a.png ios/Billstead/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+      - name: Generate the project with the latest stable Xcode
+        working-directory: apps/billstead/ios
+        run: |
+          set -euo pipefail
+          XCODE=$(python3 -c 'import glob,re; print(max((p for p in glob.glob("/Applications/Xcode_*.app") if re.search(r"Xcode_[0-9.]+\.app$",p)),key=lambda p:tuple(map(int,re.findall(r"\d+",p)))))')
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          mkdir -p ci-out
+      - name: Boot an available iPhone
+        run: |
+          set -euo pipefail
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          choices = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if ".iOS-" not in runtime:
+                  continue
+              for d in devices:
+                  if d["name"].startswith("iPhone") and d.get("isAvailable", True):
+                      pref = {"iPhone 16": 2, "iPhone 16 Pro": 1}.get(d["name"],0)
+                      choices.append((pref,tuple(map(int,re.findall(r"\d+",runtime))),d["name"],d["udid"]))
+          print(max(choices)[-1])')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl shutdown "$SIM_ID" || true
+          xcrun simctl erase "$SIM_ID"
+          xcrun simctl boot "$SIM_ID"
+          xcrun simctl bootstatus "$SIM_ID" -b
+      - name: Run BillsteadTests and BillsteadUITests
+        id: tests
+        working-directory: apps/billstead/ios
+        run: |
+          set -eo pipefail
+          xcodebuild test -project Billstead.xcodeproj -scheme Billstead \
+            -destination "platform=iOS Simulator,id=$SIM_ID" -parallel-testing-enabled NO \
+            -resultBundlePath ci-out/Billstead.xcresult CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee ci-out/xcodebuild.log
+      - name: Verify results and all nine PNGs
+        if: always()
+        working-directory: apps/billstead/ios
+        run: python3 ci_results.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: billstead-ios-screenshots
+          path: apps/billstead/ios/ci-out/screenshots/*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: billstead-ios-results
+          path: |
+            apps/billstead/ios/ci-out/TC-RESULT-ios.md
+            apps/billstead/ios/ci-out/xcodebuild.log
+          if-no-files-found: error

@@ -1,0 +1,76 @@
+{
+  "identifier": "F47D0FB5-2942-4D4A-94EA-97D047E82D1C",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "19.99",
+      "familyShareable": false,
+      "internalID": "100000001",
+      "localizations": [
+        {
+          "description": "Unlimited invoices, estimates, receipts and imports. One purchase.",
+          "displayName": "Billstead Pro",
+          "locale": "en_US"
+        },
+        {
+          "description": "單據、客戶與項目數量無上限。 無需訂閱。",
+          "displayName": "Billstead Pro",
+          "locale": "zh_TW"
+        },
+        {
+          "description": "单据、客户和项目数量不限。 无需订阅。",
+          "displayName": "Billstead Pro",
+          "locale": "zh_CN"
+        },
+        {
+          "description": "書類・顧客・品目の登録数に制限はありません。 サブスクリプション不要。",
+          "displayName": "Billstead Pro",
+          "locale": "ja_JP"
+        },
+        {
+          "description": "문서, 고객, 품목을 무제한으로 등록하세요. 구독이 필요 없습니다.",
+          "displayName": "Billstead Pro",
+          "locale": "ko_KR"
+        },
+        {
+          "description": "Unbegrenzt Dokumente, Kunden und Artikel. Kein Abo.",
+          "displayName": "Billstead Pro",
+          "locale": "de_DE"
+        },
+        {
+          "description": "Documents, clients et articles illimités. Sans abonnement.",
+          "displayName": "Billstead Pro",
+          "locale": "fr_FR"
+        },
+        {
+          "description": "Documentos, clientes y artículos ilimitados. Sin suscripción.",
+          "displayName": "Billstead Pro",
+          "locale": "es_ES"
+        },
+        {
+          "description": "Documentos, clientes e itens ilimitados. Sem assinatura.",
+          "displayName": "Billstead Pro",
+          "locale": "pt_BR"
+        },
+        {
+          "description": "Documenti, clienti e articoli illimitati. Nessun abbonamento.",
+          "displayName": "Billstead Pro",
+          "locale": "it_IT"
+        }
+      ],
+      "productID": "com.qunsheng.billstead.pro_unlock",
+      "referenceName": "Billstead Pro",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_failTransactionsEnabled": false
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}
