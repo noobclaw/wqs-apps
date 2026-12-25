@@ -1,0 +1,11 @@
+.DS_Store
+*.p8
+*.p12
+*.cer
+*.key
+*.mobileprovision
+*.certSigningRequest
+.build/
+DerivedData/
+build/
+export/
