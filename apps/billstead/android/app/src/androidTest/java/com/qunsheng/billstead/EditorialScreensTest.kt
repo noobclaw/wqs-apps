@@ -45,7 +45,7 @@ class EditorialScreensTest {
 
     @Test fun TC_UI_01_ledgerSettingsAndLargeType() {
         val store = ViewModelStore()
-        val vm = compose.runOnIdle {
+        val vm = compose.runOnUiThread {
             ViewModelProvider(store,ViewModelProvider.AndroidViewModelFactory.getInstance(app))[BillsteadModel::class.java]
         }
         var dark by mutableStateOf(false)

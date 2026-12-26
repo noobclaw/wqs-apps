@@ -5,6 +5,7 @@ import android.view.ContextThemeWrapper
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import com.qunsheng.billstead.R
 import java.util.Locale
 
 val languages = listOf("en","zh-Hant","zh-CN","ja","ko","de","fr","es","pt-BR","it")
@@ -17,7 +18,7 @@ fun Localized(tag: String, content: @Composable () -> Unit) {
     val locale = if (tag.isEmpty()) config.locales[0] else Locale.forLanguageTag(tag)
     val localized = remember(base, config, locale) {
         // Preserve the Activity in the wrapper chain for ActivityResultRegistryOwner.
-        ContextThemeWrapper(base, com.qunsheng.billstead.R.style.AppTheme).apply {
+        ContextThemeWrapper(base, R.style.AppTheme).apply {
             applyOverrideConfiguration(Configuration(config).apply { setLocale(locale) })
         }
     }

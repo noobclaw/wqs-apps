@@ -20,13 +20,13 @@ struct PaywallView: View {
                 Button { dismiss() } label: {
                     Image(systemName:"xmark").padding(9).background(Theme.subtle,in:Circle()).frame(width:44,height:44)
                 }.buttonStyle(.plain).accessibilityLabel(tr("Close")).accessibilityIdentifier("paywall.close")
-            }.padding(.top,12)
-            Hairline().padding(.vertical,10)
+            }.padding(.top,8)
+            Hairline().padding(.vertical,6)
             ScrollView {
-                VStack(alignment:.leading,spacing:14) {
+                VStack(alignment:.leading,spacing:10) {
                     Text("\(store.used)/3  " + tr("Free watermark-free documents used"))
                         .foregroundStyle(Theme.accent).font(.subheadline.weight(.medium))
-                    Text(tr("Pay once.") + "\n" + tr("Own forever.")).font(Theme.display(43)).lineSpacing(-3)
+                    Text(tr("Pay once.") + "\n" + tr("Own forever.")).font(Theme.display(34)).lineSpacing(-3)
                         .accessibilityIdentifier("paywall.title")
                     VStack(spacing:0) {
                         ForEach(benefits.indices,id:\.self) { i in
@@ -37,7 +37,7 @@ struct PaywallView: View {
                                     Text(tr(b.1)).font(.headline)
                                     Text(tr(b.2)).font(.footnote).foregroundStyle(Theme.secondary)
                                 }.frame(maxWidth:.infinity,alignment:.leading)
-                            }.padding(.vertical,12)
+                            }.padding(.vertical,8)
                             if i < 3 { Hairline().padding(.leading,46) }
                         }
                     }
@@ -48,7 +48,7 @@ struct PaywallView: View {
                         }
                         Text(tr("One-time")).font(.subheadline).foregroundStyle(Theme.secondary).padding(.bottom,6)
                         Spacer()
-                    }.padding(16).background {
+                    }.padding(14).background {
                         Canvas { context,size in
                             for i in 0..<32 {
                                 var c = context
@@ -60,7 +60,8 @@ struct PaywallView: View {
                     }.background(Theme.surface).clipShape(RoundedRectangle(cornerRadius:Theme.control))
                     Text(tr("No subscription.") + " " + tr("Your existing documents and backups remain yours.")).font(.footnote)
                         .foregroundStyle(Theme.secondary).multilineTextAlignment(.center).frame(maxWidth:.infinity)
-                }.padding(.vertical,10)
+                        .padding(.top,2)
+                }.padding(.bottom,6)
             }.scrollIndicators(.hidden)
             Button(tr("Unlock Billstead forever")) { perform(restore:false) }.buttonStyle(LedgerButton())
                 .accessibilityIdentifier("unlock").disabled(store.busy).padding(.top,8)

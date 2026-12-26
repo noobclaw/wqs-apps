@@ -1,6 +1,7 @@
 package com.qunsheng.billstead
 
 import android.app.Application
+import android.os.Looper
 import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -25,9 +27,13 @@ class ComposeUiAndComplianceTest {
     private fun start(): BillsteadModel {
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences("ledger",0).edit().clear().commit()
-        val vm = compose.runOnIdle { BillsteadModel(app) }
+        val vm = compose.runOnUiThread { BillsteadModel(app) }
         compose.setContent { BillsteadApp(checkNotNull(LocalActivity.current),vm) }
-        compose.waitUntil(10000) { vm.loaded && !vm.busy }
+        compose.waitUntil(10000) {
+            // Room loads on the disk executor and posts the result to the paused main looper.
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.loaded && !vm.busy
+        }
         return vm
     }
 

@@ -19,7 +19,8 @@ class PdfInvoiceRenderer(private val context: Context) {
     fun render(entry: Entry, profile: Profile): File {
         val file = File.createTempFile("bill-", ".pdf", File(context.cacheDir, "out").apply { mkdirs() })
         try {
-            PdfDocument().use { pdf ->
+            val pdf = PdfDocument()
+            try {
                 var current: PdfDocument.Page? = null
                 drawPages(entry, profile, { width, height, index ->
                     pdf.startPage(PdfDocument.PageInfo.Builder(width,height,index).create())
@@ -36,6 +37,8 @@ class PdfInvoiceRenderer(private val context: Context) {
                         }
                     }
                 }
+            } finally {
+                pdf.close()
             }
             return file
         } catch (ex: Exception) {

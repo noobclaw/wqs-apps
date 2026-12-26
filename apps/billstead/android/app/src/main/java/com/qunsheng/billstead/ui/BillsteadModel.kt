@@ -1,14 +1,16 @@
 package com.qunsheng.billstead.ui
 
-import android.app.*
-import android.content.*
+import android.app.Activity
+import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.print.PrintManager
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
-import com.qunsheng.billstead.*
+import com.qunsheng.billstead.AppConfig
+import com.qunsheng.billstead.R
 import com.qunsheng.billstead.billing.BillingManager
 import com.qunsheng.billstead.core.*
 import com.qunsheng.billstead.data.*
