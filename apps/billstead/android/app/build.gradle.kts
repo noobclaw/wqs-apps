@@ -6,6 +6,21 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Resolve separately so Gradle keeps both the runtime and compile-time SDK versions.
+val robolectricSdks = listOf(
+    "14-robolectric-10818077-i7", // API 34 tests
+    "15-robolectric-12650502-i7", // Robolectric 4.14.1 compile-time resources
+).map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version")
+    ).apply { isTransitive = false }
+}
+val roboDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val prepareRobolectricSdks = tasks.register<Sync>("prepareRobolectricSdks") {
+    from(robolectricSdks)
+    into(roboDepsDir)
+}
+
 android {
     namespace = "com.qunsheng.billstead"
     compileSdk = 35
@@ -25,6 +40,14 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            test.dependsOn(prepareRobolectricSdks)
+            test.inputs.dir(roboDepsDir)
+            test.systemProperty("robolectric.dependency.dir", roboDepsDir.get().asFile.absolutePath)
+            test.systemProperty("robolectric.offline", "true")
+            test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+            test.systemProperty("robolectric.dependency.repo.id", "google-mirror")
+        }
     }
     buildTypes {
         release {

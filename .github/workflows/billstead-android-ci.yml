@@ -111,10 +111,12 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          script: |
-            gradle -p apps/billstead/android connectedDebugAndroidTest --no-daemon
-            mkdir -p ci-out
-            adb pull /sdcard/Pictures/Billstead/ ci-out/screenshots
+          script: >-
+            gradle_status=0;
+            gradle -p apps/billstead/android connectedDebugAndroidTest --no-daemon || gradle_status=$?;
+            mkdir -p ci-out;
+            adb pull /sdcard/Pictures/Billstead/ ci-out/screenshots || echo "Could not pull Billstead screenshots" >&2;
+            exit "$gradle_status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

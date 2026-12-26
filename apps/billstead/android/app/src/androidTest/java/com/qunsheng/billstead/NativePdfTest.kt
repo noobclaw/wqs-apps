@@ -2,6 +2,7 @@ package com.qunsheng.billstead
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.*
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -13,6 +14,7 @@ import com.qunsheng.billstead.data.*
 import com.qunsheng.billstead.export.*
 import com.qunsheng.billstead.model.*
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +24,8 @@ import org.junit.runner.RunWith
 class NativePdfTest {
     @Test fun TC_PDF_01_02_nativeReadbackAndShare() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val renderer = PdfInvoiceRenderer(ctx)
+        val config = Configuration(ctx.resources.configuration).apply { setLocale(Locale.US) }
+        val renderer = PdfInvoiceRenderer(ctx.createConfigurationContext(config))
         val logo = ByteArrayOutputStream()
         Bitmap.createBitmap(60,60,Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.BLUE)
@@ -48,7 +51,7 @@ class NativePdfTest {
                     }
                 }
             }
-            assertTrue(text.contains("833.25"))
+            assertTrue("Expected 833.25 in PDF text: $text", text.contains("833.25"))
             assertFalse(text.contains("watermark",true))
             assertEquals(Intent.ACTION_CHOOSER,shareIntent(ctx,file,"application/pdf",d.id).action)
             assertEquals(paper.width*2,renderer.preview(file,0).first.width)

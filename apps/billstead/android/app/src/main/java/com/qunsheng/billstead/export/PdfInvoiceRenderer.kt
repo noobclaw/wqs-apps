@@ -70,7 +70,7 @@ class PdfInvoiceRenderer(private val context: Context) {
         val brand = Color.rgb(15,94,112)
         val ink = Color.rgb(18,23,29)
         val hair = Color.rgb(227,223,215)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
         val logo = profile.logo.takeIf { it.isNotBlank() }?.let {
             val bytes = Base64.decode(it, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -80,17 +80,17 @@ class PdfInvoiceRenderer(private val context: Context) {
         var y = 0f
         fun label(id: Int) = context.getString(id)
         fun text(value: String, x: Float, baseline: Float, size: Float, width: Float,
-                 right: Boolean = false, color: Int = ink, display: Boolean = false) {
+                 right: Boolean = false, color: Int = ink, face: Typeface = Typeface.DEFAULT) {
             paint.apply {
                 style = Paint.Style.FILL
                 this.color = color
-                typeface = if (display) serif else Typeface.DEFAULT
-                textAlign = if (right) Paint.Align.RIGHT else Paint.Align.LEFT
+                typeface = face
                 textSize = size
                 textScaleX = 1f
                 textScaleX = minOf(1f, width / measureText(value).coerceAtLeast(1f))
             }
-            canvas.drawText(value, x, baseline, paint)
+            val drawX = if (right) x - paint.measureText(value) else x
+            canvas.drawText(value, drawX, baseline, paint)
         }
         fun rule() {
             paint.color = hair
@@ -104,14 +104,14 @@ class PdfInvoiceRenderer(private val context: Context) {
                 val scale = 44f / maxOf(it.width,it.height)
                 canvas.drawBitmap(it,null,RectF(40f,32f,40f+it.width*scale,32f+it.height*scale),null)
             }
-            text(profile.name.ifBlank { label(R.string.app_name) },offset,52f,19f,265f,display=true)
+            text(profile.name.ifBlank { label(R.string.app_name) },offset,52f,19f,265f,face=serif)
             text(profile.address.replace('\n',' '),offset,71f,10f,265f)
             val title = when(d.kind) {
                 Kind.ESTIMATE -> R.string.estimate
                 Kind.INVOICE -> R.string.invoice
                 Kind.RECEIPT -> R.string.receipt
             }
-            text(label(title),edge,52f,24f,180f,true,brand,true)
+            text(label(title),edge,52f,24f,180f,true,brand,serif)
             text(d.number,edge,72f,12f,180f,true)
             y = 86f
             rule()
@@ -175,7 +175,7 @@ class PdfInvoiceRenderer(private val context: Context) {
                     y += 23
                     text(title,280f,y,12f,125f)
                     text(value.display(d.currency,locale),edge-8,y,if (bold) 16f else 12f,135f,true,
-                        if (bold) brand else ink, bold)
+                        if (bold) brand else ink, if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
                 }
                 paint.apply {
                     style = Paint.Style.STROKE
