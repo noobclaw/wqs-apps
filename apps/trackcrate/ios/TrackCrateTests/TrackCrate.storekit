@@ -1,0 +1,16 @@
+{
+  "identifier": "303F03B4-653E-49FA-8126-7943612D2341",
+  "nonRenewingSubscriptions": [],
+  "products": [{
+    "displayPrice":"9.99",
+    "familyShareable":false,
+    "internalID":"7000000001",
+    "localizations":[{"description":"Unlimited offline audio extraction and batch exports.","displayName":"TrackCrate Pro","locale":"en_US"}],
+    "productID":"com.qunsheng.trackcrate.pro_unlock",
+    "referenceName":"TrackCrate Pro",
+    "type":"NonConsumable"
+  }],
+  "settings":{"_locale":"en_US","_storefront":"USA","_failTransactionsEnabled":false},
+  "subscriptionGroups":[],
+  "version":{"major":3,"minor":0}
+}
