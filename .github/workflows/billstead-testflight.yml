@@ -41,7 +41,6 @@ jobs:
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-          IOS_DEV_CERT_P12: ${{ secrets.IOS_DEV_CERT_P12 }}
           IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
           IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
         run: |
@@ -68,35 +67,150 @@ jobs:
           security set-keychain-settings -lut 3600 "$KC"
           security unlock-keychain -p "$PASSWORD" "$KC"
           security list-keychains -d user -s "$KC" "$OLD"
-          for CERT in "$IOS_DEV_CERT_P12" "$IOS_DIST_CERT_P12"; do
-            printf '%s' "$CERT" | base64 -D > "$DIR/cert.p12"
-            security import "$DIR/cert.p12" -k "$KC" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-          done
+          printf '%s' "$IOS_DIST_CERT_P12" | base64 -D > "$DIR/cert.p12"
+          security import "$DIR/cert.p12" -k "$KC" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASSWORD" "$KC" >/dev/null
-          security find-identity -v -p codesigning "$KC"
-          auth=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_API_KEY_ID" -authenticationKeyIssuerID "$ASC_API_ISSUER_ID")
+          DIST_SHA1=$(security find-identity -v -p codesigning "$KC" |
+            awk -v team="$APPLE_TEAM_ID" '/"Apple Distribution: / && index($0, "(" team ")") {print $2}')
+          if [[ ! "$DIST_SHA1" =~ ^[[:xdigit:]]{40}$ ]]; then
+            echo "Expected one valid Apple Distribution identity for $APPLE_TEAM_ID" >&2
+            exit 1
+          fi
+          export DIST_SHA1 PROFILE_NAME=Billstead_AppStore
+          python3 - "$KEY" <<'PY' > "$DIR/profile-uuid"
+          import base64, hashlib, json, os, pathlib, plistlib, subprocess, sys, time, uuid
+          from datetime import datetime
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          bundle = "com.qunsheng.billstead"
+          name = os.environ["PROFILE_NAME"]
+          team = os.environ["APPLE_TEAM_ID"]
+          fingerprint = os.environ["DIST_SHA1"].lower()
+
+          def b64url(data):
+              return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+          now = int(time.time())
+          header = {"alg": "ES256", "kid": os.environ["ASC_API_KEY_ID"], "typ": "JWT"}
+          claims = {"iss": os.environ["ASC_API_ISSUER_ID"], "iat": now,
+                    "exp": now + 600, "aud": "appstoreconnect-v1"}
+          message = b".".join(b64url(json.dumps(part).encode()) for part in (header, claims))
+          der = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", sys.argv[1]], input=message)
+          # OpenSSL returns two DER integers. ES256 JWTs use fixed-width R || S.
+          offset = 2
+          signature = b""
+          for _ in range(2):
+              if der[offset] != 2:
+                  raise ValueError("Expected an ECDSA signature from the ASC key")
+              size = der[offset + 1]
+              offset += 2
+              signature += int.from_bytes(der[offset:offset + size], "big").to_bytes(32, "big")
+              offset += size
+          token = (message + b"." + b64url(signature)).decode()
+
+          def api(path, params=None, method="GET", data=None):
+              url = "https://api.appstoreconnect.apple.com/v1/" + path
+              if params:
+                  url += "?" + urlencode(params)
+              headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+              body = json.dumps({"data": data}).encode() if data else None
+              try:
+                  with urlopen(Request(url, body, headers, method=method), timeout=30) as response:
+                      if response.status != 204:
+                          return json.load(response)["data"]
+              except HTTPError as error:
+                  raise SystemExit(f"ASC {method} {path} failed ({error.code}): {error.read().decode()}") from None
+
+          bundles = api("bundleIds", {"filter[identifier]": bundle})
+          matches = [b["id"] for b in bundles if b["attributes"]["identifier"] == bundle]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one registered bundle ID for {bundle}")
+          bundle_id = matches[0]
+
+          for cert in api("certificates", {"limit": 50}):
+              attrs = cert["attributes"]
+              if attrs["certificateType"] not in ("IOS_DISTRIBUTION", "DISTRIBUTION"):
+                  continue
+              if hashlib.sha1(base64.b64decode(attrs["certificateContent"])).hexdigest() == fingerprint:
+                  cert_id = cert["id"]
+                  break
+          else:
+              raise SystemExit("No ASC distribution certificate matches the imported signing identity")
+
+          def matching_profile(profile):
+              attrs = profile["attributes"]
+              if attrs["profileState"] != "ACTIVE" or attrs["profileType"] != "IOS_APP_STORE":
+                  return None
+              if not attrs.get("profileContent"):
+                  attrs = api("profiles/" + profile["id"])["attributes"]
+              content = base64.b64decode(attrs["profileContent"])
+              info = plistlib.loads(subprocess.check_output(["security", "cms", "-D"], input=content))
+              app_id = info["Entitlements"]["application-identifier"]
+              if (info["Name"] == name and team in info["TeamIdentifier"]
+                      and app_id in [prefix + "." + bundle for prefix in info["ApplicationIdentifierPrefix"]]
+                      and info["ExpirationDate"] > datetime.utcnow()
+                      and any(hashlib.sha1(c).hexdigest() == fingerprint for c in info["DeveloperCertificates"])):
+                  return str(uuid.UUID(info["UUID"])).upper(), content
+
+          for profile in api("profiles", {"filter[name]": name, "limit": 20}):
+              if profile["attributes"]["name"] != name:
+                  continue
+              selected = matching_profile(profile)
+              if selected:
+                  break
+              api("profiles/" + profile["id"], method="DELETE")
+          else:
+              profile = api("profiles", method="POST", data={
+                  "type": "profiles",
+                  "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
+                  "relationships": {
+                      "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
+                      "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+                  },
+              })
+              selected = matching_profile(profile)
+              if not selected:
+                  raise SystemExit("New App Store profile failed signing checks")
+
+          profile_uuid, content = selected
+          for location in ("MobileDevice", "Developer/Xcode/UserData"):
+              directory = pathlib.Path.home() / "Library" / location / "Provisioning Profiles"
+              directory.mkdir(parents=True, exist_ok=True)
+              (directory / (profile_uuid + ".mobileprovision")).write_bytes(content)
+          print(profile_uuid)
+          PY
+          read -r PROFILE_UUID < "$DIR/profile-uuid"
+          export PROFILE_UUID
           xcodebuild archive -project Billstead.xcodeproj -scheme Billstead -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$DIR/Billstead.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD" "${auth[@]}"
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" CURRENT_PROJECT_VERSION="$BUILD" APP_STORE_ID=6852371927
           python3 - "$DIR/export.plist" <<'PY'
           import sys, os, plistlib
           with open(sys.argv[1],"wb") as f:
-              plistlib.dump(dict(method="app-store-connect", signingStyle="automatic", destination="export",
-                                teamID=os.environ["APPLE_TEAM_ID"],manageAppVersionAndBuildNumber=False),f)
+              plistlib.dump(dict(method="app-store-connect", signingStyle="manual", destination="export",
+                                signingCertificate="Apple Distribution", teamID=os.environ["APPLE_TEAM_ID"],
+                                provisioningProfiles={"com.qunsheng.billstead": os.environ["PROFILE_NAME"]},
+                                manageAppVersionAndBuildNumber=False), f)
           PY
           xcodebuild -exportArchive -archivePath "$DIR/Billstead.xcarchive" -exportPath "$DIR/export" \
-            -exportOptionsPlist "$DIR/export.plist" "${auth[@]}"
+            -exportOptionsPlist "$DIR/export.plist"
           IPA="$DIR/export/Billstead.ipa"
           unzip -q "$IPA" -d "$DIR/unpacked"
           APP="$DIR/unpacked/Payload/Billstead.app"
           codesign --verify --deep --strict "$APP"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
+          security cms -D -i "$APP/embedded.mobileprovision" -o "$DIR/embedded.plist"
+          test "$(plutil -extract UUID raw "$DIR/embedded.plist")" = "$PROFILE_UUID"
           plutil -lint "$APP/Info.plist"
           python3 - "$APP" <<'PY'
           import sys, os, plistlib, pathlib
           app=pathlib.Path(sys.argv[1])
           info=plistlib.loads((app/"Info.plist").read_bytes())
           assert info["CFBundleIdentifier"]=="com.qunsheng.billstead"
+          assert info["AppStoreID"]=="6852371927"
           assert info["CFBundleVersion"]==os.environ["BUILD"]
           assert info["ITSAppUsesNonExemptEncryption"] is False
           assert info["UISupportedInterfaceOrientations"]==["UIInterfaceOrientationPortrait"]
