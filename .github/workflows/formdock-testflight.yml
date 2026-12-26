@@ -24,10 +24,9 @@ jobs:
           cmp ../design/icon-option-a.png FormDock/Assets.xcassets/AppIcon.appiconset/AppIcon.png
           command -v xcodegen || brew install xcodegen
           xcodegen generate
-      - name: Import Apple signing identities
+      - name: Import Apple Distribution identity
         env:
           IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 || secrets.IOS_DISTRIBUTION_CERT_P12 }}
-          IOS_DEV_CERT_P12: ${{ secrets.IOS_DEV_CERT_P12 || secrets.IOS_DEVELOPMENT_CERT_P12 }}
           IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_KEY_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID || secrets.ASC_API_KEY_ISSUER_ID || secrets.ASC_API_KEY_ISSUER }}
@@ -35,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          : "${ASC_API_KEY_ID:?}" "${ASC_API_KEY_ISSUER_ID:?}" "${ASC_API_KEY_P8:?}" "${IOS_DIST_CERT_P12:?}" "${IOS_DEV_CERT_P12:?}" "${IOS_CERT_PASSWORD:?}"
+          : "${ASC_API_KEY_ID:?}" "${ASC_API_KEY_ISSUER_ID:?}" "${ASC_API_KEY_P8:?}" "${IOS_DIST_CERT_P12:?}" "${IOS_CERT_PASSWORD:?}"
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           key="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_API_KEY_ID.p8"
           if [[ "$ASC_API_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
@@ -51,28 +50,136 @@ jobs:
           security set-keychain-settings -lut 3600 "$chain"
           security unlock-keychain -p "$pass" "$chain"
           security list-keychains -d user -s "$chain" login.keychain-db
-          for identity in "$IOS_DEV_CERT_P12" "$IOS_DIST_CERT_P12"; do
-            printf '%s' "$identity" | base64 -D > "$RUNNER_TEMP/identity.p12"
-            security import "$RUNNER_TEMP/identity.p12" -k "$chain" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-            rm "$RUNNER_TEMP/identity.p12"
-          done
+          printf '%s' "$IOS_DIST_CERT_P12" | base64 -D > "$RUNNER_TEMP/identity.p12"
+          security import "$RUNNER_TEMP/identity.p12" -k "$chain" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/identity.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain" >/dev/null
           security find-identity -v -p codesigning "$chain" | grep -F "$APPLE_TEAM_ID"
+      - name: Create and install App Store provisioning profile
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import base64, hashlib, json, os, re, subprocess, time
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          bundle = "com.qunsheng.formdock"
+          name = "FormDock_AppStore"
+          key_id = os.environ["ASC_ID"]
+          key = Path.home() / ".appstoreconnect/private_keys" / f"AuthKey_{key_id}.p8"
+
+          def b64url(data):
+              return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+          now = int(time.time())
+          header = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
+          claims = {"iss": os.environ["ASC_ISSUER"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"}
+          message = b".".join(b64url(json.dumps(part).encode()) for part in (header, claims))
+          der = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", str(key)], input=message)
+          # OpenSSL emits two DER integers. ES256 uses fixed-width R || S.
+          if der[:2] != bytes([0x30, len(der) - 2]):
+              raise ValueError("Expected a P-256 signature")
+          offset = 2
+          signature = b""
+          for _ in range(2):
+              tag, size = der[offset:offset + 2]
+              if tag != 0x02 or not 1 <= size <= 33:
+                  raise ValueError("Invalid ECDSA integer")
+              offset += 2
+              signature += int.from_bytes(der[offset:offset + size], "big").to_bytes(32, "big")
+              offset += size
+          if offset != len(der):
+              raise ValueError("Invalid ECDSA signature length")
+          token = (message + b"." + b64url(signature)).decode()
+
+          def api(method, path, query=None, data=None):
+              url = "https://api.appstoreconnect.apple.com/v1/" + path
+              if query:
+                  url += "?" + urlencode(query)
+              request = Request(url, method=method, headers={
+                  "Authorization": "Bearer " + token, "Content-Type": "application/json"
+              }, data=json.dumps({"data": data}).encode() if data else None)
+              try:
+                  with urlopen(request, timeout=60) as response:
+                      if method != "DELETE":
+                          return json.load(response)["data"]
+              except HTTPError as error:
+                  raise SystemExit(f"{method} {path} failed ({error.code}): {error.read().decode()}") from None
+
+          bundles = api("GET", "bundleIds", {"filter[identifier]": bundle})
+          matches = [item["id"] for item in bundles if item["attributes"]["identifier"] == bundle]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one exact bundle ID for {bundle}, found {len(matches)}")
+          bundle_id = matches[0]
+
+          chain = Path(os.environ["RUNNER_TEMP"]) / "FormDock.keychain-db"
+          identities = subprocess.check_output(["security", "find-identity", "-v", "-p", "codesigning", str(chain)], text=True)
+          fingerprints = {
+              match.group(1).upper() for line in identities.splitlines()
+              if os.environ["APPLE_TEAM_ID"] in line
+              and (match := re.match(r"\s*\d+\)\s+([0-9A-Fa-f]{40})\s+", line))
+          }
+          for cert in api("GET", "certificates", {"limit": 50}):
+              attrs = cert["attributes"]
+              if attrs["certificateType"] not in ("IOS_DISTRIBUTION", "DISTRIBUTION"):
+                  continue
+              expires = datetime.fromisoformat(attrs["expirationDate"].replace("Z", "+00:00"))
+              if expires <= datetime.now(timezone.utc) or attrs.get("activated") is False:
+                  continue
+              fingerprint = hashlib.sha1(base64.b64decode(attrs["certificateContent"])).hexdigest().upper()
+              if fingerprint in fingerprints:
+                  cert_id = cert["id"]
+                  break
+          else:
+              raise SystemExit("No active App Store Connect distribution certificate matches the imported identity")
+
+          for profile in api("GET", "profiles", {"filter[name]": name, "limit": 20}):
+              attrs = profile["attributes"]
+              if attrs["name"] == name and attrs["profileType"] == "IOS_APP_STORE":
+                  api("DELETE", "profiles/" + profile["id"])
+          profile = api("POST", "profiles", data={
+              "type": "profiles",
+              "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
+              "relationships": {
+                  "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
+                  "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+              },
+          })["attributes"]
+          content = base64.b64decode(profile["profileContent"])
+          for parent in ("MobileDevice", "Developer/Xcode/UserData"):
+              directory = Path.home() / "Library" / parent / "Provisioning Profiles"
+              directory.mkdir(parents=True, exist_ok=True)
+              (directory / (profile["uuid"] + ".mobileprovision")).write_bytes(content)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"PROFILE_NAME={name}", file=env)
+          PY
       - name: Archive and export
         run: |
           set -euo pipefail
           BUILD=$((100 + GITHUB_RUN_NUMBER))
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
-          auth=(-allowProvisioningUpdates -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_ID.p8" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISSUER")
           xcodebuild archive -project FormDock.xcodeproj -scheme FormDock -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/FormDock.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD" "${auth[@]}"
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" CURRENT_PROJECT_VERSION="$BUILD"
           python3 - <<'PY'
-          import os,plistlib
-          plistlib.dump(dict(method="app-store-connect",teamID=os.environ["APPLE_TEAM_ID"],signingStyle="automatic",manageAppVersionAndBuildNumber=False),open("ExportOptions.plist","wb"))
+          import os, plistlib
+          with open("ExportOptions.plist", "wb") as output:
+              plistlib.dump({
+                  "method": "app-store-connect",
+                  "teamID": os.environ["APPLE_TEAM_ID"],
+                  "signingStyle": "manual",
+                  "signingCertificate": "Apple Distribution",
+                  "provisioningProfiles": {"com.qunsheng.formdock": os.environ["PROFILE_NAME"]},
+                  "manageAppVersionAndBuildNumber": False,
+              }, output)
           PY
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/FormDock.xcarchive" \
-            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/ipa" "${auth[@]}"
+            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/ipa"
       - name: Check signed IPA and upload
         run: |
           set -euo pipefail
