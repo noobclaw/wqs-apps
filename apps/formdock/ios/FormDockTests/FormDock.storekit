@@ -1,0 +1,16 @@
+{
+  "identifier": "C31D6227-BDFA-46B2-BE41-98785AADE370",
+  "nonRenewingSubscriptions": [],
+  "products": [{
+    "displayPrice":"14.99",
+    "familyShareable":false,
+    "internalID":"7000000001",
+    "localizations":[{"description":"Unlimited PDF exports, profiles and signatures.","displayName":"FormDock Pro","locale":"en_US"}],
+    "productID":"com.qunsheng.formdock.pro_unlock",
+    "referenceName":"FormDock Pro",
+    "type":"NonConsumable"
+  }],
+  "settings":{"_locale":"en_US","_storefront":"USA","_failTransactionsEnabled":false},
+  "subscriptionGroups":[],
+  "version":{"major":3,"minor":0}
+}

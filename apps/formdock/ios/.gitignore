@@ -1,0 +1,4 @@
+.build/
+!FormDock/Export/
+*.xcodeproj/
+ci-out/

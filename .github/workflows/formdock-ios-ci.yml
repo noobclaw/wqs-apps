@@ -1,0 +1,73 @@
+name: FormDock iOS CI
+on:
+  push:
+    branches: [app/formdock, main]
+    paths:
+      - apps/formdock/ios/**
+      - apps/formdock/scripts/verify_ios_l10n.py
+      - .github/workflows/formdock-ios-ci.yml
+  pull_request:
+    paths:
+      - apps/formdock/ios/**
+      - apps/formdock/scripts/verify_ios_l10n.py
+      - .github/workflows/formdock-ios-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify resources and identity
+        run: |
+          set -euo pipefail
+          python3 apps/formdock/scripts/verify_ios_l10n.py
+          if grep -riEn '256btc\.com|com\.lauraco|com\.noobclaw|laura|github\.com' apps/formdock/ios; then exit 1; fi
+          cmp apps/formdock/design/icon-option-a.png apps/formdock/ios/FormDock/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Generate project and boot iPhone 16
+        working-directory: apps/formdock/ios
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          mkdir -p ci-out
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          devices=json.load(sys.stdin)["devices"]
+          for runtime in sorted((k for k in devices if ".iOS-" in k),key=lambda k:tuple(map(int,k.split(".iOS-")[1].split("-"))),reverse=True):
+              for d in devices[runtime]:
+                  if d["name"]=="iPhone 16" and d["isAvailable"]:
+                      print(d["udid"])
+                      sys.exit()
+          sys.exit("No available iPhone 16")')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$SIM_ID" -b
+      - name: Run XCTest and XCUITest
+        working-directory: apps/formdock/ios
+        run: |
+          xcodebuild test -project FormDock.xcodeproj -scheme FormDock \
+            -destination "platform=iOS Simulator,id=$SIM_ID" -parallel-testing-enabled NO \
+            -resultBundlePath ci-out/FormDock.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Gate test results and screenshots
+        if: always()
+        working-directory: apps/formdock/ios
+        run: python3 ci_results.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: formdock-ios-screenshots
+          path: apps/formdock/ios/ci-out/screenshots
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: formdock-ios-results
+          path: |
+            apps/formdock/ios/ci-out/TC-RESULT-ios.md
+            apps/formdock/ios/ci-out/FormDock.xcresult
+          if-no-files-found: error

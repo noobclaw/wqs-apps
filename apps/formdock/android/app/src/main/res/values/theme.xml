@@ -1,0 +1,7 @@
+<resources>
+    <color name="obsidian">#141920</color>
+    <style name="FormDock" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/obsidian</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>
