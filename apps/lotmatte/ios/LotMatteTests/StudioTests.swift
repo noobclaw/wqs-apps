@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import ImageIO
 import CryptoKit
 import StoreKitTest
 @testable import LotMatte
@@ -24,17 +25,30 @@ final class StudioTests: XCTestCase {
         try disk.export(fixture(),Format(),to:dest)
         let png = try Data(contentsOf:dest)
         XCTAssertEqual(Array(png[24...25]),[8,6])
-        let out = try Plate(Plate.read(dest))
-        let p = out.pixels
-        let n = out.w*out.h
-        for i in [0,out.w-1,n-out.w,n-1] { XCTAssertEqual(p[4*i+3],0) }
-        XCTAssertEqual(p[4*(n/2+out.w/2)+3],255)
-        let edges = (0..<n).filter { (1...254).contains(p[$0*4+3]) }
-        XCTAssertFalse(edges.isEmpty)
-        for i in edges {
-            // Plate converts decoded premultiplied bytes back to straight RGB.
-            XCTAssertGreaterThan(Int(p[4*i]),180)
+        // Read the PNG provider directly. Drawing into an 8-bit context first
+        // would quantize the RGB channels again at alpha 1...4.
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData,nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source,0,nil))
+        XCTAssertEqual(image.alphaInfo,.last)
+        XCTAssertEqual(image.bitsPerPixel,32)
+        let p = try XCTUnwrap(image.dataProvider?.data) as Data
+        let w = image.width, h = image.height
+        func offset(_ x: Int, _ y: Int) -> Int { y*image.bytesPerRow+x*4 }
+        for i in [0,offset(w-1,0),offset(0,h-1),offset(w-1,h-1)] { XCTAssertEqual(p[i+3],0) }
+        let center = offset(w/2,h/2)
+        XCTAssertEqual(p[center+3],255)
+        let foreground = Array(p[center...center+2])
+        var edgeAlphas = Set<UInt8>()
+        for y in 0..<h {
+            for x in 0..<w {
+                let i = offset(x,y)
+                guard (1...254).contains(p[i+3]) else { continue }
+                edgeAlphas.insert(p[i+3])
+                XCTAssertGreaterThan(Int(p[i]),180,"x=\(x), y=\(y), a=\(p[i+3])")
+                XCTAssertEqual(Array(p[i...i+2]),foreground,"x=\(x), y=\(y), a=\(p[i+3])")
+            }
         }
+        XCTAssertTrue(edgeAlphas.isSuperset(of:[1,2,3,4]))
     }
     func testTC_PNG_02() throws {
         for ratio in 0...2 {

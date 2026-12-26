@@ -191,21 +191,64 @@ object Matte {
                 top = min(top,y); bottom = max(bottom,y)
             }
         }
+        if (format == null) return Cut(Bitmap.createBitmap(rgb,w,h,Bitmap.Config.ARGB_8888),sum.toFloat()/w/h/255)
+        require(right >= left)
+        val (ow,oh) = format.size(w,h)
+        val crop = Rect(left,top,right+1,bottom+1)
+        val scale = min(ow.toFloat()/crop.width(),oh.toFloat()/crop.height())*format.fill/100
+        val dx = (ow-crop.width()*scale)/2
+        val dy = (oh-crop.height()*scale)/2
+        val coverage = sum.toFloat()*scale*scale/ow/oh/255
+        val out = Bitmap.createBitmap(ow,oh,Bitmap.Config.ARGB_8888)
+        if (format.kind == 0) {
+            // Framed PNGs go straight to the encoder. Never draw this bitmap on a Canvas.
+            out.setPremultiplied(false)
+            val row = IntArray(ow)
+            for (y in 0 until oh) {
+                val sy = (y+0.5-dy)/scale-0.5+top
+                if (sy <= top-1 || sy >= bottom+1) continue
+                val iy = floor(sy).toInt()
+                val fy = ((sy-iy)*128).roundToInt()
+                for (x in 0 until ow) {
+                    val sx = (x+0.5-dx)/scale-0.5+left
+                    val ix = floor(sx).toInt()
+                    val fx = ((sx-ix)*128).roundToInt()
+                    row[x] = sample(rgb,w,h,ix,iy,fx,fy)
+                }
+                out.setPixels(row,0,ow,0,y,ow,1)
+            }
+            return Cut(out,coverage)
+        }
         val image = Bitmap.createBitmap(rgb,w,h,Bitmap.Config.ARGB_8888)
-        if (format == null) return Cut(image,sum.toFloat()/w/h/255)
         try {
-            require(right >= left)
-            val (ow,oh) = format.size(w,h)
-            val crop = Rect(left,top,right+1,bottom+1)
-            val scale = min(ow.toFloat()/crop.width(),oh.toFloat()/crop.height())*format.fill/100
-            val dx = (ow-crop.width()*scale)/2
-            val dy = (oh-crop.height()*scale)/2
-            val out = Bitmap.createBitmap(ow,oh,Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
-            if (format.kind != 0) canvas.drawColor(Color.WHITE)
+            canvas.drawColor(Color.WHITE)
             canvas.drawBitmap(image,crop,RectF(dx,dy,ow-dx,oh-dy),Paint(Paint.FILTER_BITMAP_FLAG))
-            return Cut(out,sum.toFloat()*scale*scale/ow/oh/255)
+            return Cut(out,coverage)
         } finally { image.recycle() }
+    }
+
+    // 7 fractional bits per axis keep even 255*255*128*128 within Int.
+    // Divide by the unrounded alpha sum so transparent neighbours add no colour.
+    private fun sample(rgb: IntArray, w: Int, h: Int, x: Int, y: Int, fx: Int, fy: Int): Int {
+        var alpha = 0
+        var red = 0
+        var green = 0
+        var blue = 0
+        for (j in 0..1) for (i in 0..1) {
+            if (x+i !in 0 until w || y+j !in 0 until h) continue
+            val pixel = rgb[(y+j)*w+x+i]
+            val wx = if (i == 0) 128-fx else fx
+            val wy = if (j == 0) 128-fy else fy
+            val weight = Color.alpha(pixel)*wx*wy
+            alpha += weight
+            red += Color.red(pixel)*weight
+            green += Color.green(pixel)*weight
+            blue += Color.blue(pixel)*weight
+        }
+        val a = (alpha+8192)/16384
+        if (a == 0) return 0
+        return Color.argb(a,(red+alpha/2)/alpha,(green+alpha/2)/alpha,(blue+alpha/2)/alpha)
     }
 
     fun save(bitmap: Bitmap, file: File, jpeg: Boolean = false) {

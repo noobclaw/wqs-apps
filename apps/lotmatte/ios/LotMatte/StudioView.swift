@@ -46,7 +46,7 @@ struct Backdrop: View {
                     }
                 }
             }
-        }
+        }.clipped()
     }
 }
 

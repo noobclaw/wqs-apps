@@ -41,19 +41,23 @@ class PixelTests {
         val png = file.readBytes()
         assertEquals(8,png[24].toInt())
         assertEquals(6,png[25].toInt())
-        val b = requireNotNull(BitmapFactory.decodeFile(file.path))
+        val options = BitmapFactory.Options().apply { inPremultiplied = false }
+        val b = requireNotNull(BitmapFactory.decodeFile(file.path,options))
         assertTrue(b.hasAlpha())
+        assertFalse(b.isPremultiplied)
         for (x in listOf(0,119)) for (y in listOf(0,119)) assertEquals(0,Color.alpha(b.getPixel(x,y)))
         assertEquals(255,Color.alpha(b.getPixel(60,60)))
-        var edges = 0
+        val edgeAlphas = mutableSetOf<Int>()
         for (x in 0 until 120) for (y in 0 until 120) {
             val pixel = b.getPixel(x,y)
             if (Color.alpha(pixel) in 1..254) {
-                edges++
-                assertTrue(Color.red(pixel)>180)
+                edgeAlphas.add(Color.alpha(pixel))
+                val diagnostic = "(x=$x, y=$y, a=${Color.alpha(pixel)}, r=${Color.red(pixel)}, g=${Color.green(pixel)}, b=${Color.blue(pixel)})"
+                assertTrue(diagnostic,Color.red(pixel) > 180)
+                assertEquals(diagnostic,Color.rgb(240,110,50),pixel or Color.BLACK)
             }
         }
-        assertTrue(edges>0)
+        assertTrue("Edge alpha values: $edgeAlphas",edgeAlphas.containsAll(listOf(1,2,3,4)))
         b.recycle()
         for (ratio in 0..2) for (fill in listOf(70,80,88)) {
             val f = Format(ratio,fill,1)

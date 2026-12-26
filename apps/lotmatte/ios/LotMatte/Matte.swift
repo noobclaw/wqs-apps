@@ -162,13 +162,17 @@ struct Plate {
         for point in stroke.points {
             let p = CGPoint(x: point.x * CGFloat(w), y: point.y * CGFloat(h))
             let start = last ?? p
-            let steps = max(1, Int(ceil(hypot(p.x-start.x,p.y-start.y)/r*2)))
+            let deltaX = Double(p.x - start.x)
+            let deltaY = Double(p.y - start.y)
+            let distance = (deltaX*deltaX + deltaY*deltaY).squareRoot()
+            let steps = max(1, Int((distance/r*2).rounded(.up)))
             for k in 1...steps {
-                let cx = start.x + (p.x-start.x)*Double(k)/Double(steps)
-                let cy = start.y + (p.y-start.y)*Double(k)/Double(steps)
+                let cx = Double(start.x) + deltaX*Double(k)/Double(steps)
+                let cy = Double(start.y) + deltaY*Double(k)/Double(steps)
                 for y in max(0,Int(cy-r))..<min(h,Int(cy+r)+1) {
-                    let dx = sqrt(max(0,r*r-pow(Double(y)-cy,2)))
-                    for x in max(0,Int(ceil(cx-dx)))..<min(w,Int(cx+dx)+1) {
+                    let dy = Double(y) - cy
+                    let dx: Double = sqrt(max(0, r*r - dy*dy))
+                    for x in max(0,Int((cx-dx).rounded(.up)))..<min(w,Int(cx+dx)+1) {
                         a[y*w+x] = stroke.keep ? 255 : 0
                     }
                 }
@@ -177,7 +181,7 @@ struct Plate {
         }
     }
 
-    mutating func cut(_ recipe: Recipe, base: [UInt8]? = nil) throws -> (CGImage, CGRect, Double) {
+    private mutating func cut(_ recipe: Recipe, base: [UInt8]?) -> (CGRect, Double) {
         var a = base ?? segment()
         for stroke in recipe.strokes { paint(&a, stroke: stroke) }
         var left = w, top = h, right = -1, bottom = -1
@@ -225,34 +229,84 @@ struct Plate {
                 top = min(top,y); bottom = max(bottom,y)
             }
         }
-        let data = Data(pixels)
-        pixels.removeAll(keepingCapacity:false)
+        if right < left { return (.zero,0) }
+        return (CGRect(x:left,y:top,width:right-left+1,height:bottom-top+1), Double(sum)/Double(w*h*255))
+    }
+
+    private static func straightImage(_ data: Data, width w: Int, height h: Int) throws -> CGImage {
         guard let provider = CGDataProvider(data: data as CFData),
               let cg = CGImage(width: w,height: h,bitsPerComponent: 8,bitsPerPixel: 32,bytesPerRow: 4*w,space: Self.rgb,
                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),provider: provider,
                                decode: nil,shouldInterpolate: true,intent: .defaultIntent) else { throw StudioError.image }
-        if right < left { return (cg,.zero,0) }
-        return (cg, CGRect(x:left,y:top,width:right-left+1,height:bottom-top+1), Double(sum)/Double(w*h*255))
+        return cg
+    }
+
+    // Accumulate alpha-weighted bilinear samples at full precision. Rounding
+    // premultiplied channels to bytes before division loses colour at low alpha.
+    private func transparentFrame(width: Int, height: Int, box: CGRect, scale: Double) throws -> CGImage {
+        let dx = (Double(width) - Double(box.width)*scale)/2
+        let dy = (Double(height) - Double(box.height)*scale)/2
+        var data = Data(count:width*height*4)
+        data.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
+            for y in 0..<height {
+                let sy = (Double(y)+0.5-dy)/scale-0.5+Double(box.minY)
+                if sy <= Double(box.minY)-1 || sy >= Double(box.maxY) { continue }
+                let iy = Int(sy.rounded(.down))
+                let fy = Int(((sy-Double(iy))*128).rounded())
+                for x in 0..<width {
+                    let sx = (Double(x)+0.5-dx)/scale-0.5+Double(box.minX)
+                    let ix = Int(sx.rounded(.down))
+                    let fx = Int(((sx-Double(ix))*128).rounded())
+                    var alpha = 0, red = 0, green = 0, blue = 0
+                    for j in 0...1 {
+                        for i in 0...1 {
+                            guard (0..<w).contains(ix+i), (0..<h).contains(iy+j) else { continue }
+                            let p = ((iy+j)*w+ix+i)*4
+                            let weight = Int(pixels[p+3]) * (i == 0 ? 128-fx : fx) * (j == 0 ? 128-fy : fy)
+                            alpha += weight
+                            red += Int(pixels[p])*weight
+                            green += Int(pixels[p+1])*weight
+                            blue += Int(pixels[p+2])*weight
+                        }
+                    }
+                    let a = (alpha+8192)/16384
+                    if a == 0 { continue }
+                    let p = (y*width+x)*4
+                    out[p] = UInt8((red+alpha/2)/alpha)
+                    out[p+1] = UInt8((green+alpha/2)/alpha)
+                    out[p+2] = UInt8((blue+alpha/2)/alpha)
+                    out[p+3] = UInt8(a)
+                }
+            }
+        }
+        return try Self.straightImage(data,width:width,height:height)
     }
 
     static func render(_ src: CGImage, recipe: Recipe, format: Format?, vision: Bool = true) throws -> (CGImage,Double) {
         var plate = try Plate(src)
-        let (image,box,coverage) = try plate.cut(recipe, base: vision ? mask(src) : nil)
-        guard let f = format else { return (image,coverage) }
+        let (box,coverage) = plate.cut(recipe, base: vision ? mask(src) : nil)
+        guard let f = format else {
+            return (try straightImage(Data(plate.pixels),width:plate.w,height:plate.h),coverage)
+        }
         let (w,h) = f.size(src.width,src.height)
-        guard !box.isEmpty, w*h <= 52000000, let crop = image.cropping(to: box),
+        guard !box.isEmpty, w*h <= 52000000 else { throw StudioError.image }
+        let scale = min(CGFloat(w)/box.width,CGFloat(h)/box.height)*CGFloat(f.fill)/100
+        let framedCoverage = coverage*Double(scale*scale)*Double(src.width*src.height)/Double(w*h)
+        if f.kind == 0 {
+            return (try plate.transparentFrame(width:w,height:h,box:box,scale:Double(scale)),framedCoverage)
+        }
+        let image = try straightImage(Data(plate.pixels),width:plate.w,height:plate.h)
+        plate.pixels.removeAll(keepingCapacity:false)
+        guard let crop = image.cropping(to: box),
               let c = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:4*w,space:rgb,
                                 bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { throw StudioError.image }
-        if f.kind != 0 {
-            c.setFillColor(gray: 1,alpha: 1)
-            c.fill(CGRect(x:0,y:0,width:w,height:h))
-        }
-        let scale = min(CGFloat(w)/box.width,CGFloat(h)/box.height)*CGFloat(f.fill)/100
+        c.setFillColor(gray: 1,alpha: 1)
+        c.fill(CGRect(x:0,y:0,width:w,height:h))
         let sw = box.width*scale, sh = box.height*scale
         c.interpolationQuality = .high
         c.draw(crop,in:CGRect(x:(CGFloat(w)-sw)/2,y:(CGFloat(h)-sh)/2,width:sw,height:sh))
         guard let output = c.makeImage() else { throw StudioError.image }
-        return (output,coverage*scale*scale*Double(src.width*src.height)/Double(w*h))
+        return (output,framedCoverage)
     }
 
     static func save(_ image: CGImage, to file: URL, jpeg: Bool = false) throws {

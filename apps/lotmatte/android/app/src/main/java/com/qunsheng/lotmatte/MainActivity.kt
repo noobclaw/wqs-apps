@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -169,7 +170,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable fun Backdrop(index: Int, modifier: Modifier) {
-    Canvas(modifier) {
+    Canvas(modifier.clipToBounds()) {
         drawRect(listOf(Color(0xfff8f9f7),Color.White,Color(0xff111315),Color(0xffe7ddcc))[index])
         if (index==0) {
             val s = minOf(12.dp.toPx(),size.width/4f).coerceAtLeast(1f)
@@ -249,6 +250,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        Spacer(Modifier.height(4.dp))
         Keys(m)
         if (current!=null && current.stage == Stage.READY) MatteCoverageStrip(current)
         if (m.busy) LinearProgressIndicator(progress={ m.progress.toFloat()/maxOf(1,m.state.items.size) },modifier=Modifier.fillMaxWidth())
