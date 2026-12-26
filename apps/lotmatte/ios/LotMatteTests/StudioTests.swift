@@ -1,9 +1,75 @@
 import XCTest
 import UIKit
-import ImageIO
 import CryptoKit
 import StoreKitTest
 @testable import LotMatte
+
+// ImageIO may premultiply on decode. Inspect the stored RGBA samples directly.
+private struct StraightPNG {
+    enum Invalid: Error { case header, chunk, stream, scanline }
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+
+    init(_ png: Data) throws {
+        func uint32(_ offset: Int) -> Int {
+            png[offset..<(offset+4)].reduce(0) { ($0 << 8) | Int($1) }
+        }
+        guard png.count >= 33, png.starts(with: [137,80,78,71,13,10,26,10]),
+              uint32(8) == 13, png[12..<16].elementsEqual("IHDR".utf8),
+              // 8-bit RGBA, standard compression and filters, non-interlaced.
+              png[24...28].elementsEqual([8,6,0,0,0]) else { throw Invalid.header }
+        width = uint32(16)
+        height = uint32(20)
+        guard width > 0, height > 0 else { throw Invalid.header }
+
+        var idat = Data()
+        var offset = 33
+        while offset + 12 <= png.count {
+            let length = uint32(offset)
+            let type = png[(offset+4)..<(offset+8)]
+            let start = offset + 8
+            guard start + length + 4 <= png.count else { throw Invalid.chunk }
+            if type.elementsEqual("IEND".utf8) { break }
+            if type.elementsEqual("IDAT".utf8) { idat.append(png[start..<(start+length)]) }
+            offset = start + length + 4 // skip chunk CRC
+        }
+
+        // NSData's .zlib expects raw DEFLATE. Strip the two-byte zlib header
+        // and four-byte Adler-32 trailer once, after joining all IDAT chunks.
+        guard idat.count > 6, idat[0] & 0x0f == 8, idat[1] & 0x20 == 0,
+              (Int(idat[0])*256 + Int(idat[1])) % 31 == 0 else { throw Invalid.stream }
+        let deflate = idat.subdata(in: 2..<(idat.count-4))
+        let rows = try (deflate as NSData).decompressed(using: .zlib) as Data
+        let stride = width * 4
+        guard rows.count % (stride+1) == 0, rows.count / (stride+1) == height else { throw Invalid.scanline }
+        var rgba = [UInt8](repeating: 0, count: stride*height)
+        for y in 0..<height {
+            let row = y * (stride+1)
+            let filter = rows[row]
+            for x in 0..<stride {
+                let i = y*stride+x
+                let left = x >= 4 ? Int(rgba[i-4]) : 0
+                let up = y > 0 ? Int(rgba[i-stride]) : 0
+                let diagonal = x >= 4 && y > 0 ? Int(rgba[i-stride-4]) : 0
+                let predictor: Int
+                switch filter {
+                case 0: predictor = 0
+                case 1: predictor = left
+                case 2: predictor = up
+                case 3: predictor = (left+up)/2
+                case 4:
+                    let p = left + up - diagonal
+                    let a = abs(p-left), b = abs(p-up), c = abs(p-diagonal)
+                    predictor = a <= b && a <= c ? left : (b <= c ? up : diagonal)
+                default: throw Invalid.scanline
+                }
+                rgba[i] = rows[row+1+x] &+ UInt8(predictor)
+            }
+        }
+        pixels = rgba
+    }
+}
 
 final class StudioTests: XCTestCase {
     var disk: Studio!
@@ -20,24 +86,28 @@ final class StudioTests: XCTestCase {
     override func tearDownWithError() throws { try FileManager.default.removeItem(at:disk.root) }
     func fixture() throws -> Job { try disk.add(disk.url("source.png"),name:"private.png",sample:true) }
 
+    @MainActor func testBundledMonolith() throws {
+        XCTAssertNotNil(Bundle.main.url(forResource: "monolith", withExtension: "png"))
+        let image = try XCTUnwrap(StudioArtwork.monolith)
+        XCTAssertGreaterThan(image.size.width, 0)
+        XCTAssertGreaterThan(image.size.height, 0)
+    }
+
     func testTC_PNG_01() throws {
         let dest = disk.url("out.png")
         try disk.export(fixture(),Format(),to:dest)
         let png = try Data(contentsOf:dest)
-        XCTAssertEqual(Array(png[24...25]),[8,6])
-        // Read the PNG provider directly. Drawing into an 8-bit context first
-        // would quantize the RGB channels again at alpha 1...4.
-        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData,nil))
-        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source,0,nil))
-        XCTAssertEqual(image.alphaInfo,.last)
-        XCTAssertEqual(image.bitsPerPixel,32)
-        let p = try XCTUnwrap(image.dataProvider?.data) as Data
+        let image = try StraightPNG(png)
+        XCTAssertEqual(png[24],8)
+        XCTAssertEqual(png[25],6)
+        let p = image.pixels
         let w = image.width, h = image.height
-        func offset(_ x: Int, _ y: Int) -> Int { y*image.bytesPerRow+x*4 }
+        func offset(_ x: Int, _ y: Int) -> Int { (y*w+x)*4 }
         for i in [0,offset(w-1,0),offset(0,h-1),offset(w-1,h-1)] { XCTAssertEqual(p[i+3],0) }
         let center = offset(w/2,h/2)
         XCTAssertEqual(p[center+3],255)
-        let foreground = Array(p[center...center+2])
+        let foreground: [UInt8] = [242,120,46]
+        XCTAssertEqual(Array(p[center...center+2]),foreground)
         var edgeAlphas = Set<UInt8>()
         for y in 0..<h {
             for x in 0..<w {

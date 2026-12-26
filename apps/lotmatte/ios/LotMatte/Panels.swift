@@ -1,6 +1,12 @@
 import SwiftUI
 import StoreKit
 
+@MainActor
+enum StudioArtwork {
+    static let monolith = Bundle.main.url(forResource: "monolith", withExtension: "png")
+        .flatMap { UIImage(contentsOfFile: $0.path) }
+}
+
 private actor RefineRenderer {
     static let shared = RefineRenderer()
     func render(_ file: URL, job: Job, edits: Recipe) -> CGImage? {
@@ -12,6 +18,12 @@ private actor RefineRenderer {
 }
 
 extension StudioView {
+    @ViewBuilder private var monolith: some View {
+        if let artwork = StudioArtwork.monolith {
+            Image(uiImage: artwork).renderingMode(.original).resizable().scaledToFit()
+        }
+    }
+
     func change(_ recipe: Recipe) {
         undo.append(edits)
         edits = recipe
@@ -103,7 +115,7 @@ extension StudioView {
             Spacer()
             icon("close_action","xmark") { m.page = m.prior }.background(p.subtle,in:Circle())
         }
-        Image("monolith").resizable().scaledToFit().frame(height:172).scaleEffect(1.55)
+        monolith.frame(height:172).scaleEffect(1.55)
         Text("LotMatte Pro").font(.custom("Sora-SemiBold",size:30,relativeTo:.title))
         VStack(spacing:12) {
             benefit("unlimited","square.3.layers.3d")
@@ -148,7 +160,7 @@ extension StudioView {
             if !store.pro { m.prior = .settings; m.page = .paywall }
         } label: {
             HStack {
-                Image("monolith").resizable().scaledToFit().frame(width:60,height:60)
+                monolith.frame(width:60,height:60)
                 VStack(alignment:.leading,spacing:3) {
                     Text("LotMatte Pro").bold()
                     if !store.pro { Text(t("trial")+" · \(max(0,5-m.state.counted.count))").font(.caption) }
