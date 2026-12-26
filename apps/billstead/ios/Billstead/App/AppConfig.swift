@@ -3,7 +3,7 @@ import Foundation
 enum AppConfig {
     static let bundleID = "com.qunsheng.billstead"
     static let productID = "com.qunsheng.billstead.pro_unlock"
-    static let privacyPolicyURL = URL(string: "https://billstead-privacy.pending.invalid/privacy/")!
+    static let privacyPolicyURL = URL(string: "https://upgeo.ai/privacy/")!
     static let supportEmail = "lineascription@gmail.com"
     static let feedback = URL(string: "mailto:\(supportEmail)")!
     static var arguments: [String] {

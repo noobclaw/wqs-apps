@@ -45,7 +45,7 @@ final class ShareAndLocalizationTests: XCTestCase {
     func testTC_SET_01_identityAndPermissions() throws {
         let info = try XCTUnwrap(Bundle.main.infoDictionary)
         XCTAssertEqual(Bundle.main.bundleIdentifier,"com.qunsheng.billstead")
-        XCTAssertEqual(AppConfig.privacyPolicyURL.absoluteString,"https://billstead-privacy.pending.invalid/privacy/")
+        XCTAssertEqual(AppConfig.privacyPolicyURL.absoluteString,"https://upgeo.ai/privacy/")
         XCTAssertEqual(AppConfig.supportEmail,"lineascription@gmail.com")
         XCTAssertEqual(info["UIDeviceFamily"] as? [Int],[1])
         XCTAssertEqual(info["UISupportedInterfaceOrientations"] as? [String],["UIInterfaceOrientationPortrait"])

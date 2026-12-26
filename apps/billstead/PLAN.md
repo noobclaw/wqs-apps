@@ -106,6 +106,6 @@
 全量 100% 覆盖：`en`（源语言，ASC `primaryLocale = en-US`）、`zh-Hant`、`zh-Hans`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`it`（含 App 内全部字符串、PDF 模板标签、权限说明、商店文案与 14 语 ASO 标题）。
 
 ## 14. 隐私与防关联红线（AppleID-2 强制）
-- **独立隐私页常量**：预留独立域名常量 `AppConfig.privacyPolicyURL`（当前占位 `https://billstead-privacy.pending.invalid/privacy/`，**上线/提审前必须替换为 AppleID-2 专属独立域名实测 HTTP 200 URL**；**严禁出现 `256btc.com`、`github.com`、`laura`、`com.lauraco`、`com.noobclaw`**）。
+- **独立隐私页常量**：固定使用 `AppleID-2` 专属独立域名 `AppConfig.privacyPolicyURL = "https://upgeo.ai/privacy/"`（**严禁出现 `256btc.com`、`github.com`、`laura`、`com.lauraco`、`com.noobclaw`**）。
 - **只发 iPhone 竖屏**（`TARGETED_DEVICE_FAMILY=1`，`UIInterfaceOrientationPortrait`）。
 - **零联网 / 零第三方 SDK / 零账号**，App Privacy 声明「不收集任何数据」。
