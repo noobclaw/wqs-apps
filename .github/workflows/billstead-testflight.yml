@@ -203,7 +203,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
           security cms -D -i "$APP/embedded.mobileprovision" -o "$DIR/embedded.plist"
-          test "$(plutil -extract UUID raw "$DIR/embedded.plist")" = "$PROFILE_UUID"
+          plutil -extract UUID raw "$DIR/embedded.plist" | grep -Fxiq "$PROFILE_UUID"
           plutil -lint "$APP/Info.plist"
           python3 - "$APP" <<'PY'
           import sys, os, plistlib, pathlib
