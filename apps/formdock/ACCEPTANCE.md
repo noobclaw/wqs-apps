@@ -1,8 +1,8 @@
 # FormDock — ACCEPTANCE（验收出口标准）
 
 ## 阶段出口门禁（缺一不可）
-- [x] **G2 设计定稿（铁律五 & V10）**：Codex 独立渲染 3 套 CNC 3D PBR 工业雕塑图标（0 纸片/0 横杠/0 扁平）+ iOS 圆角实景对比板 + 4 屏高保真 Blueprint UI 稿，Gemini 高分严审通过并拍板锁定 **`Option A`（Precision Brass Nib & Obsidian Collar · `apps/formdock/design/icon-option-a.png`）+ Blueprint 4 屏 UI**（2026-12-26）。
-- [ ] **G3/G4 双端开发与单测**：iOS SwiftUI + Android Kotlin/Compose 严格按定稿实现，零编译错误/Lint 错误，全部 `U`/`A` 测试（含多页旋转 PDF 展平回读、原件 SHA-256 零篡改、跨页复制、证书签名检测、草稿防丢、2 份免费额度、10 语 100% 对齐）全部 PASS。
-- [ ] **G5 独立基线审计**：Diff 100% 在白名单内，全仓 0 命中 `256btc.com`/`com.lauraco`/`com.noobclaw`/`laura`/`github.com`，隐私链接锁定 `https://upgeo.ai/privacy/`，iOS 纯 iPhone `UIDeviceFamily=[1]`，Android 源清单零危险权限且零联网 API。
-- [ ] **G6/G6b 模拟器实跑与美观复查**：GitHub Actions 双端 CI 全绿，Gemini 逐张高分辨率亲眼审完 iOS 9/9 与 Android（含 2.0× 大字）真模拟器截屏，UIUX ≥85 且 0 否决项。
-- [ ] **G8a/G8b 提审准备**：实测 `https://upgeo.ai/privacy/` HTTP 200，ASC 建项（`primaryLocale = en-US`、175 国、`$14.99` IAP `com.qunsheng.formdock.pro_unlock`、14 语 Title-First ASO、6 项英文 Review Notes、Build 图标逐像素核对）。
+- [x] **G2 设计定稿（铁律五 & V10）**：Codex 独立渲染 3 套 CNC 3D PBR 工业雕塑图标（0 纸片/0 横杠/0 扁平）+ iOS 圆角实景对比板 + 4 屏高保真 Blueprint UI 稿，Gemini 高分严审通过并拍板锁定 **`Option A`（Precision Brass Nib & Obsidian Collar · `apps/formdock/design/icon-option-a.png`）+ Blueprint 4 屏 UI**（`002819d`，2026-12-26）。
+- [x] **G3/G4 双端开发与单测**：iOS SwiftUI + Android Kotlin/Compose 一次性推库双端 CI 一次全绿（`61a2759`）——iOS Run `51892865966` **15/15 PASS**（含 4 角度旋转 CJK/欧文矢量 PDF 展平回读、原件 SHA-256 零篡改、跨页复制、`/Sig`+`/ByteRange` 证书签名检测、草稿防丢、2 份免费额度 + StoreKit 2 购买恢复、10 语×108 键对齐）；Android Run `51892865934` **10/10 JVM/Robolectric + 5/5 API 35 KVM 模拟器 PDF/UI 测试 PASS**、0 Lint 错误、10 语×87 键对齐、Debug APK 与 Release AAB 构建成功。报告已归档至 `apps/formdock/qa/TC-RESULT-ios-51892865966.md` 与 `apps/formdock/qa/TC-RESULT-android-51892865934.md`。
+- [x] **G5 独立基线审计**：Diff 100% 在白名单内，全仓 0 命中 `256btc.com`/`com.lauraco`/`com.noobclaw`/`laura`/`github.com`，隐私链接锁定 `https://upgeo.ai/privacy/`，iOS `AppIcon.png` 与 Android 5 密度自适应图标 SHA-256 与定稿 `icon-option-a.png` 一致，iOS 纯 iPhone `UIDeviceFamily=[1]`，Android 源清单仅 `BILLING` 且源码零联网 API。
+- [x] **G6/G6b 模拟器实跑与美观复查**：GitHub Actions 双端 CI 一次全绿（iOS `51892865966` + Android `51892865934`），Gemini 高分辨率逐张亲眼审完 iOS 9/9 与 Android（含 2.0× 德语大字）真模拟器截屏，Blueprint 工业美学（`52°` Drafting Brass + `BricolageGrotesque-SemiBold` + V9 标尺 Inspection Bar）高保真落地，Paywall/Settings/Canvas/Share Card 均无裁切与错位，UIUX ≥85 且 0 否决项。
+- [ ] **G8a/G8b 提审准备**：实测 `https://upgeo.ai/privacy/` 外部返回 HTTP 200，确认 ASC Business 税务/欧盟 DSA 合规，ASC 建项（`primaryLocale = en-US`、175 国、`$14.99` IAP `com.qunsheng.formdock.pro_unlock`、14 语 Title-First ASO、6 项英文 Review Notes、Build 图标逐像素核对）。
