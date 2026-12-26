@@ -30,7 +30,7 @@ jobs:
           IOS_DEV_CERT_P12: ${{ secrets.IOS_DEV_CERT_P12 || secrets.IOS_DEVELOPMENT_CERT_P12 }}
           IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          ASC_API_KEY_ISSUER_ID: ${{ secrets.ASC_API_KEY_ISSUER_ID || secrets.ASC_API_KEY_ISSUER }}
+          ASC_API_KEY_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID || secrets.ASC_API_KEY_ISSUER_ID || secrets.ASC_API_KEY_ISSUER }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 || secrets.ASC_API_KEY_BASE64 || secrets.ASC_API_KEY_CONTENT }}
         run: |
           set -euo pipefail
@@ -61,10 +61,12 @@ jobs:
       - name: Archive and export
         run: |
           set -euo pipefail
+          BUILD=$((100 + GITHUB_RUN_NUMBER))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_ID.p8" -authenticationKeyID "$ASC_ID" -authenticationKeyIssuerID "$ASC_ISSUER")
           xcodebuild archive -project FormDock.xcodeproj -scheme FormDock -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/FormDock.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$(date -u +%s)" "${auth[@]}"
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD" "${auth[@]}"
           python3 - <<'PY'
           import os,plistlib
           plistlib.dump(dict(method="app-store-connect",teamID=os.environ["APPLE_TEAM_ID"],signingStyle="automatic",manageAppVersionAndBuildNumber=False),open("ExportOptions.plist","wb"))
@@ -80,11 +82,12 @@ jobs:
           codesign --verify --deep --strict Payload/FormDock.app
           codesign -dv --verbose=4 Payload/FormDock.app 2>&1 | grep -F "TeamIdentifier=$APPLE_TEAM_ID"
           python3 - <<'PY'
-          import plistlib,subprocess,json
+          import os,plistlib,subprocess,json
           from pathlib import Path
           bundle=Path("Payload/FormDock.app")
           p=plistlib.loads((bundle/"Info.plist").read_bytes())
           assert p["CFBundleIdentifier"] == "com.qunsheng.formdock"
+          assert p["CFBundleVersion"] == os.environ["BUILD"]
           assert p["UIDeviceFamily"] == [1]
           assert p["ITSAppUsesNonExemptEncryption"] is False
           assert p["UISupportedInterfaceOrientations"] == ["UIInterfaceOrientationPortrait"]
