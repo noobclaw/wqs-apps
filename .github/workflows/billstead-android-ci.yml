@@ -32,6 +32,27 @@ jobs:
           gradle-version: '8.11.1'
       - name: Validate translations and source isolation
         run: python3 apps/billstead/scripts/verify_android_l10n.py
+      - name: Check source permissions and network API usage
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          main = Path("apps/billstead/android/app/src/main")
+          source = (main / "AndroidManifest.xml").read_text()
+          assert "INTERNET" not in source and "ACCESS_NETWORK_STATE" not in source
+          android = "{http://schemas.android.com/apk/res/android}"
+          permissions = {tag.get(android + "name") for tag in ET.fromstring(source)
+                         if tag.tag.startswith("uses-permission")}
+          assert permissions == {"com.android.vending.BILLING"}, permissions
+
+          network = re.compile(r"HttpURLConnection|URL\s*\(|OkHttp|Retrofit|Socket\s*\(")
+          for path in main.rglob("*.kt"):
+              match = network.search(path.read_text())
+              if match:
+                  raise SystemExit(f"{path}: forbidden network API {match.group()}")
+          PY
       - name: Test, lint and build
         run: gradle -p apps/billstead/android testDebugUnitTest lintDebug assembleDebug bundleRelease --no-daemon
       - name: Check merged application ID and permissions
@@ -44,9 +65,6 @@ jobs:
             manifest=$(find "$root" -ipath "*/merged_manifest*/$variant/*/AndroidManifest.xml" | sort | head -n1)
             test -s "$manifest"
             cp "$manifest" "ci-out/AndroidManifest-$variant.xml"
-            if grep -Eq 'android.permission.(CAMERA|READ_CONTACTS|ACCESS_FINE_LOCATION|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|INTERNET)' "$manifest"; then
-              exit 1
-            fi
             python3 - "$manifest" <<'PY'
           import sys
           import xml.etree.ElementTree as ET
@@ -55,10 +73,20 @@ jobs:
           assert root.get("package") == app
           android = "{http://schemas.android.com/apk/res/android}"
           assert root.find("application").get(android + "allowBackup") == "true"
+          dangerous = {"android.permission." + name for name in (
+              "CAMERA", "READ_CONTACTS", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION",
+              "RECORD_AUDIO", "READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE",
+          )}
+          allowed = {
+              "com.android.vending.BILLING", app + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+              # Play Billing's DataTransport dependency adds these during manifest merging.
+              "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
+          }
           for tag in root:
               if tag.tag.startswith("uses-permission"):
                   name = tag.get(android + "name")
-                  assert name in {"com.android.vending.BILLING", app + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}, name
+                  assert name not in dangerous, (sys.argv[1], name)
+                  assert name in allowed, (sys.argv[1], name)
           PY
           done
       - name: Summarize JUnit results

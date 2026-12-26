@@ -11,7 +11,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.qunsheng.billstead.R
 import com.qunsheng.billstead.core.*
@@ -62,15 +66,41 @@ fun ReceivablesLedgerBar(data: Receivables, filter: (Filter) -> Unit) {
             }
         }
     }
-    Row(Modifier.fillMaxWidth()) {
-        filters.forEachIndexed { i, f ->
-            Column(Modifier.weight(1f).clickable { filter(f) }.heightIn(min = 48.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).background(shades[i],badge))
-                    Text(s(f.title),Modifier.padding(start = 6.dp),fontSize = 12.sp,color = colors.onSurfaceVariant)
+    if (LocalDensity.current.fontScale >= 1.4f) {
+        Column(Modifier.fillMaxWidth()) {
+            filters.forEachIndexed { i, f ->
+                Row(Modifier.fillMaxWidth().clickable { filter(f) }.heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SummaryLabel(f,shades[i],Modifier.weight(1f))
+                    SummaryAmount(values[i],data.code)
                 }
-                Money(values[i],data.code,15)
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            filters.forEachIndexed { i, f ->
+                Column(Modifier.weight(1f).clickable { filter(f) }.heightIn(min = 48.dp)) {
+                    SummaryLabel(f,shades[i])
+                    SummaryAmount(values[i],data.code)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun SummaryLabel(filter: Filter, shade: Color, modifier: Modifier = Modifier) {
+    Row(modifier,verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(shade,badge))
+        Text(s(filter.title),Modifier.padding(start = 6.dp),fontSize = 12.sp,color = colors.onSurfaceVariant,
+            maxLines = 1,softWrap = false,overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun SummaryAmount(value: BigDecimal, code: String) {
+    Text(value.display(code,LocalLocale.current,compact = true),
+        fontSize = 13.sp,fontWeight = FontWeight.SemiBold,style = TextStyle(fontFeatureSettings = "tnum"),
+        maxLines = 1,softWrap = false,overflow = TextOverflow.Ellipsis)
 }

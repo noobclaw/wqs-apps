@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.qunsheng.billstead.R
 import com.qunsheng.billstead.core.*
@@ -55,12 +56,14 @@ fun Header(title: String, back: () -> Unit, actions: @Composable RowScope.() -> 
 
 @Composable
 fun Action(text: String, modifier: Modifier = Modifier, secondary: Boolean = false,
-           enabled: Boolean = true, click: () -> Unit) {
-    Button(onClick = click,modifier = modifier.heightIn(min = 54.dp),enabled = enabled,
-        shape = control,contentPadding = PaddingValues(12.dp),
+           enabled: Boolean = true, singleLine: Boolean = false, minHeight: Dp = 54.dp, click: () -> Unit) {
+    Button(onClick = click,modifier = modifier.heightIn(min = minHeight),enabled = enabled,
+        shape = control,contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         colors = if (secondary) ButtonDefaults.buttonColors(colors.surfaceVariant,colors.primary)
             else ButtonDefaults.buttonColors()) {
-        Text(text,fontWeight = FontWeight.SemiBold,fontSize = 16.sp)
+        Text(text,fontWeight = FontWeight.SemiBold,fontSize = 16.sp,
+            maxLines = if (singleLine) 1 else Int.MAX_VALUE, softWrap = !singleLine,
+            overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
 }
 

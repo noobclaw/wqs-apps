@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Billstead</string>
     <string name="pro">Billstead Pro</string>
+    <string name="pro_subtitle">Pay once. Own forever.</string>
     <string name="add_item">Add item</string>
     <string name="address">Address</string>
     <string name="all">All</string>

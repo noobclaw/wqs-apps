@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Billstead</string>
     <string name="pro">Billstead Pro</string>
+    <string name="pro_subtitle">一度のお支払いで永久に。</string>
     <string name="add_item">項目を追加</string>
     <string name="address">住所</string>
     <string name="all">すべて</string>

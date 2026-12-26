@@ -15,13 +15,14 @@ fun String.decimalValid() = matches(decimalPattern)
 fun String.decimal() = if (decimalValid()) toBigDecimal() else BigDecimal.ZERO
 fun currencyValid(code: String) = runCatching { Currency.getInstance(code) }.isSuccess
 fun Line.amount() = quantity.decimal().multiply(price.decimal()).money()
-fun BigDecimal.display(code: String, locale: Locale): String {
-    if (!currencyValid(code)) return money().toPlainString()
+fun BigDecimal.display(code: String, locale: Locale, compact: Boolean = false): String {
+    val amount = money()
+    if (!currencyValid(code)) return amount.toPlainString()
     return NumberFormat.getCurrencyInstance(locale).apply {
         currency = Currency.getInstance(code)
-        minimumFractionDigits = 2
+        minimumFractionDigits = if (compact && amount.stripTrailingZeros().scale() <= 0) 0 else 2
         maximumFractionDigits = 2
-    }.format(money())
+    }.format(amount)
 }
 
 data class Totals(val subtotal: BigDecimal, val discount: BigDecimal, val tax: BigDecimal,

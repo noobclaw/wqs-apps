@@ -5,6 +5,7 @@ import com.qunsheng.billstead.data.*
 import com.qunsheng.billstead.model.*
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,6 +15,19 @@ internal fun invoice(price: String = "1200.00", number: String = "INV-001"): Ent
 }
 
 class MoneyCalculatorTest {
+    @Test fun compactSummaryOmitsOnlyWholeAmountFractions() {
+        val whole = BigDecimal("12400.00")
+        assertEquals("$12,400",whole.display("USD",Locale.US,compact=true))
+        assertEquals("$12,400.00",whole.display("USD",Locale.US))
+        assertEquals("$0",BigDecimal.ZERO.display("USD",Locale.US,compact=true))
+        assertEquals("$12,400.50",BigDecimal("12400.50").display("USD",Locale.US,compact=true))
+        for ((locale, fraction) in listOf(Locale.GERMANY to ",00", Locale.forLanguageTag("zh-Hant") to ".00")) {
+            val full = whole.display("USD",locale)
+            assertTrue(full.contains(fraction))
+            assertEquals(full.replace(fraction,""),whole.display("USD",locale,compact=true))
+        }
+    }
+
     @Test fun TC_FIN_01_exactLineDiscountTaxAndHalfUp() {
         val e = invoice()
         val lines = listOf("3" to "33.33","2" to "19.99","7" to "0.10").mapIndexed { i,(qty,price) ->

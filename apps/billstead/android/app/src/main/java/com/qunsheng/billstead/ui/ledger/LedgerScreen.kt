@@ -1,6 +1,7 @@
 package com.qunsheng.billstead.ui.ledger
 
 import android.app.Activity
+import android.text.format.DateFormat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -9,8 +10,10 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.qunsheng.billstead.R
 import com.qunsheng.billstead.core.*
@@ -19,7 +22,7 @@ import com.qunsheng.billstead.design.*
 import com.qunsheng.billstead.model.*
 import com.qunsheng.billstead.ui.*
 import java.time.LocalDate
-import java.time.format.*
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,7 +45,10 @@ fun LedgerScreen(activity: Activity, vm: BillsteadModel) {
     }
     val summary = remember(list,code,today) { Receivables(list,code,today) }
     val sample = s(R.string.sample_client)
-    val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(LocalLocale.current)
+    val locale = LocalLocale.current
+    val date = remember(locale) {
+        DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start=20.dp,end=12.dp).heightIn(min=68.dp),
             verticalAlignment=Alignment.CenterVertically) {
@@ -109,8 +115,9 @@ fun LedgerScreen(activity: Activity, vm: BillsteadModel) {
                             verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1.45f)) {
                                 Text(d.client.ifBlank { s(d.kind.label()) },fontWeight=FontWeight.SemiBold)
-                                Text(d.number + "  ·  " + date.format(LocalDate.parse(d.due)),
-                                    color=colors.onSurfaceVariant,fontSize=12.sp)
+                                Text(d.number + " · " + date.format(LocalDate.parse(d.due)),
+                                    color=colors.onSurfaceVariant,fontSize=12.sp,
+                                    maxLines=1,softWrap=false,overflow=TextOverflow.Ellipsis)
                             }
                             Column(Modifier.weight(1f),horizontalAlignment=Alignment.End) {
                                 Money(if (e.status() in listOf(Status.PARTIAL,Status.OVERDUE)) e.totals.balance
@@ -124,9 +131,26 @@ fun LedgerScreen(activity: Activity, vm: BillsteadModel) {
             }
         }
         Hairline()
-        Row(Modifier.fillMaxWidth().padding(18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Action("＋  " + s(R.string.new_invoice),Modifier.weight(1.55f)) { vm.create(Kind.INVOICE) }
-            Action("＋ " + s(R.string.estimate),Modifier.weight(1f),true) { vm.create(Kind.ESTIMATE) }
+        val footer = Modifier.fillMaxWidth().padding(18.dp)
+        if (LocalDensity.current.fontScale >= 1.4f) {
+            Column(footer,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                LedgerAction(vm,Kind.INVOICE,Modifier.fillMaxWidth())
+                LedgerAction(vm,Kind.ESTIMATE,Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(footer,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                LedgerAction(vm,Kind.INVOICE,Modifier.weight(1.18f))
+                LedgerAction(vm,Kind.ESTIMATE,Modifier.weight(1f))
+            }
         }
+    }
+}
+
+@Composable
+private fun LedgerAction(vm: BillsteadModel, kind: Kind, modifier: Modifier = Modifier) {
+    val estimate = kind == Kind.ESTIMATE
+    val title = s(if (estimate) R.string.estimate else R.string.new_invoice)
+    Action("＋ " + title,modifier,secondary=estimate,singleLine=true,minHeight=52.dp) {
+        vm.create(kind)
     }
 }

@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Billstead</string>
     <string name="pro">Billstead Pro</string>
+    <string name="pro_subtitle">한 번 결제로 평생 이용하세요.</string>
     <string name="add_item">항목 추가</string>
     <string name="address">주소</string>
     <string name="all">전체</string>

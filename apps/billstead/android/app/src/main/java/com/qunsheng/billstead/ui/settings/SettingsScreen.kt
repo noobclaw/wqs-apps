@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.qunsheng.billstead.AppConfig
 import com.qunsheng.billstead.R
@@ -76,9 +78,15 @@ fun SettingsScreen(activity: Activity, vm: BillsteadModel) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
         val pro = vm.billing.pro
         Row(Modifier.fillMaxWidth().background(colors.surfaceVariant,control).clickable(enabled=!pro) { vm.askPro() }
-            .padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-            Display(s(R.string.pro),22,Modifier.weight(1f))
-            Text(s(if (pro) R.string.unlocked else R.string.once),Modifier.weight(1f),color=colors.primary)
+            .padding(16.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(s(R.string.pro),fontFamily=serif,fontWeight=FontWeight.SemiBold,
+                    fontSize=20.sp,lineHeight=25.sp,color=colors.primary)
+                Text(s(if (pro) R.string.unlocked else R.string.pro_subtitle),
+                    fontSize=13.sp,lineHeight=18.sp,color=colors.onSurfaceVariant)
+            }
+            Icon(if (pro) Icons.Outlined.CheckCircle else Icons.Outlined.ChevronRight,null,tint=colors.primary)
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.background(colors.surface,control)) {

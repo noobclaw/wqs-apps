@@ -26,10 +26,11 @@ import kotlinx.coroutines.*
 @Composable
 fun LivePreview(entry: Entry, profile: Profile, open: () -> Unit) {
     val ctx = LocalContext.current
-    val image by produceState<Bitmap?>(null,entry,profile,ctx) {
-        value=null
+    var image by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(entry, profile, ctx) {
+        image = null
         delay(320)
-        value=withContext(Dispatchers.IO) {
+        image = withContext(Dispatchers.IO) {
             runCatching {
                 val renderer = PdfInvoiceRenderer(ctx)
                 val file = renderer.render(entry,profile)

@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Billstead</string>
     <string name="pro">Billstead Pro</string>
+    <string name="pro_subtitle">一次付費，永久擁有。</string>
     <string name="add_item">新增項目</string>
     <string name="address">地址</string>
     <string name="all">全部</string>
