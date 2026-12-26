@@ -14,13 +14,21 @@ data class Track(val index:Int, val codec:String, val rate:Int, val channels:Int
 @Serializable
 data class Format(val kind:String="m4a", val kbps:Int=192, val direct:Boolean=true) {
     fun passthrough(t:Track) = kind=="m4a" && direct && t.codec=="AAC"
-    fun estimate(t:Track):Double {
-        val bps = when {
-            kind=="wav" -> t.rate*t.channels*16
-            passthrough(t) && t.bits>0 -> t.bits
-            else -> kbps*1000
+    fun estimate(t:Track):Double = when (kind) {
+        "wav" -> 44.0 + (t.seconds * t.rate).roundToLong() * t.channels * 2
+        "mp3" -> {
+            // Mirror LayerIII.finish, including the filterbank tail, CBR padding and ID3.
+            val hz = if (t.rate in listOf(32000,44100,48000)) t.rate else 44100
+            val frames = ceil(((t.seconds * hz).roundToLong() + 1056) / 1152.0)
+            31 + floor(frames * 144000 * kbps / hz)
         }
-        return t.seconds*bps/8
+        else -> {
+            val bps = if (passthrough(t) && t.bits>0) t.bits else kbps*1000
+            // Budget fixed boxes and muxer padding between AVAssetWriter and MediaMuxer,
+            // then one 32-bit stsz entry per 1024-sample AAC access unit.
+            val packets = ceil(t.seconds * t.rate / 1024)
+            (t.seconds * bps / 8).roundToLong() + 2304 + 4 * packets
+        }
     }
 }
 @Serializable

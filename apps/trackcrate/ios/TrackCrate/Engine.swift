@@ -14,8 +14,22 @@ struct Format: Codable {
     var direct=true
     func copy(_ t:Track)->Bool { kind == .m4a && direct && t.codec=="AAC" }
     func estimate(_ t:Track)->Double {
-        let bps = kind == .wav ? Double(t.rate*min(t.channels,2)*16) : copy(t) && t.bits>0 ? t.bits : Double(kbps*1000)
-        return t.seconds*bps/8
+        switch kind {
+        case .wav:
+            // The reader downmixes to at most two interleaved 16-bit channels.
+            return 44 + (t.seconds * Double(t.rate)).rounded() * Double(min(2,t.channels)*2)
+        case .mp3:
+            // Mirror LayerIII.finish, including the filterbank tail, CBR padding and ID3.
+            let hz = Double([32000,44100,48000].contains(t.rate) ? t.rate : 44100)
+            let frames = ceil(((t.seconds * hz).rounded() + 1056) / 1152)
+            return 31 + floor(frames * 144000 * Double(kbps) / hz)
+        case .m4a:
+            let bps = copy(t) && t.bits>0 ? t.bits : Double(kbps*1000)
+            // Budget fixed boxes and muxer padding between AVAssetWriter and MediaMuxer,
+            // then one 32-bit stsz entry per 1024-sample AAC access unit.
+            let packets = ceil(t.seconds * Double(t.rate) / 1024)
+            return (t.seconds * bps / 8).rounded() + 2304 + 4 * packets
+        }
     }
 }
 struct Report: Codable {
@@ -34,6 +48,13 @@ extension Data {
 }
 
 enum Engine {
+    // AVAssetReader requires bit depth and float representation as a pair.
+    static var pcm16Settings:[String:Any] {
+        [AVFormatIDKey:kAudioFormatLinearPCM,
+         AVLinearPCMBitDepthKey:16, AVLinearPCMIsFloatKey:false,
+         AVLinearPCMIsBigEndianKey:false, AVLinearPCMIsNonInterleaved:false]
+    }
+
     static func inspect(_ url:URL) throws -> [Track] {
         guard url.isFileURL else {throw Failure.invalid}
         let asset=AVURLAsset(url:url)
@@ -59,9 +80,9 @@ enum Engine {
         let reader=try AVAssetReader(asset:asset)
         let rate = format.kind == .mp3 && ![32000,44100,48000].contains(t.rate) ? 44100 : t.rate
         let channels = format.kind == .m4a && format.kbps>128 ? 2 : min(2,t.channels)
-        let settings:[String:Any]=[AVFormatIDKey:kAudioFormatLinearPCM,AVLinearPCMBitDepthKey:16,
-            AVLinearPCMIsBigEndianKey:false,AVLinearPCMIsFloatKey:false,AVLinearPCMIsNonInterleaved:false,
-            AVSampleRateKey:rate,AVNumberOfChannelsKey:channels]
+        var settings=pcm16Settings
+        settings[AVSampleRateKey]=rate
+        settings[AVNumberOfChannelsKey]=channels
         let output=AVAssetReaderTrackOutput(track:track,outputSettings:copy ? nil : settings)
         guard reader.canAdd(output) else {throw Failure.invalid}
         reader.add(output)
@@ -195,7 +216,8 @@ extension Engine {
         let asset=AVURLAsset(url:url)
         let tracks=asset.tracks(withMediaType:.audio)
         guard tracks.indices.contains(index),let reader=try? AVAssetReader(asset:asset) else {return []}
-        let output=AVAssetReaderTrackOutput(track:tracks[index],outputSettings:[AVFormatIDKey:kAudioFormatLinearPCM,AVLinearPCMBitDepthKey:16,AVLinearPCMIsFloatKey:false])
+        let output=AVAssetReaderTrackOutput(track:tracks[index],outputSettings:pcm16Settings)
+        guard reader.canAdd(output) else {return []}
         reader.add(output)
         guard reader.startReading() else {return []}
         defer {reader.cancelReading()}

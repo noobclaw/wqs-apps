@@ -15,11 +15,23 @@ final class AcceptanceTests:XCTestCase {
     private func fixture(_ i:Int=0)throws->URL {
         try XCTUnwrap(Bundle.main.url(forResource:"sample\(i)",withExtension:"mp4"))
     }
+    func testTC_MTR_01_ContainerAndFrameSizes() {
+        func track(_ seconds:Double)->Track {
+            Track(index:0,codec:"AAC",rate:48000,channels:2,seconds:seconds,bits:96000)
+        }
+        XCTAssertEqual(Format().estimate(track(10)),124180,accuracy:0.01)
+        XCTAssertEqual(Format(kind:.mp3).estimate(track(10)),240799,accuracy:0.01)
+        XCTAssertEqual(Format(kind:.wav).estimate(track(10)),1920044,accuracy:0.01)
+        XCTAssertEqual(Format().estimate(track(3600)),43877304,accuracy:0.01)
+        XCTAssertEqual(Format(kind:.mp3).estimate(track(3600)),86400607,accuracy:0.01)
+        XCTAssertEqual(Format(kind:.wav).estimate(track(3600)),691200044,accuracy:0.01)
+    }
     func testTC_EXT_01_PAS_01_MTR_01()throws {
         let source=try fixture()
         let digest=try SHA256.hash(data:Data(contentsOf:source))
         let tracks=try Engine.inspect(source)
         XCTAssertEqual(tracks.count,2)
+        XCTAssertGreaterThan(Engine.preview(source,0).max() ?? 0,0.01)
         XCTAssertEqual(tracks.map(\.rate),[48000,44100])
         XCTAssertEqual(tracks.map(\.channels),[2,1])
         let formats=[Format(),Format(kind:.wav),Format(direct:false)]+[128,192,320].map{Format(kind:.mp3,kbps:$0)}
@@ -69,7 +81,7 @@ final class AcceptanceTests:XCTestCase {
         XCTAssertTrue(batch.items[3].failed)
         try Data(contentsOf:fixture()).write(to:bad)
         var retry=[Int]()
-        try batch.run(root,pro:true,retry:true){_,i in retry.append(i)}
+        try batch.run(root,pro:true,retry:true,update:{_,i in retry.append(i)})
         XCTAssertEqual(retry,[3])
         let files=try batch.exports(root)
         XCTAssertEqual(files.count,12)
@@ -115,6 +127,8 @@ final class AcceptanceTests:XCTestCase {
         XCTAssertNotEqual(data,payload.card("Space saved",hideFilenames:false).pngData())
         XCTAssertEqual(Bundle.main.bundleIdentifier,"com.qunsheng.trackcrate")
         XCTAssertEqual(privacyURL.absoluteString,"https://bigpump.cc/privacy/")
+        XCTAssertEqual(Set(languages),Set(languageNames.keys))
+        XCTAssertEqual(languages.compactMap {languageNames[$0]},["English","繁體中文","简体中文","日本語","한국어","Deutsch","Français","Español","Português (Brasil)","Italiano"])
         for code in languages {XCTAssertNotNil(Bundle.main.path(forResource:code,ofType:"lproj"))}
     }
     func testTC_REV_01() {

@@ -6,6 +6,11 @@ import UniformTypeIdentifiers
 
 let productID = "com.qunsheng.trackcrate.pro_unlock"
 let languages = ["en","zh-Hant","zh-Hans","ja","ko","de","fr","es","pt-BR","it"]
+let languageNames=[
+    "en":"English", "zh-Hant":"繁體中文", "zh-Hans":"简体中文", "ja":"日本語",
+    "ko":"한국어", "de":"Deutsch", "fr":"Français", "es":"Español",
+    "pt-BR":"Português (Brasil)", "it":"Italiano"
+]
 let privacyURL=URL(string:"https://bigpump.cc/privacy/")!
 let hero = Bundle.main.url(forResource: "jack_hero", withExtension: "png").flatMap { UIImage(contentsOfFile: $0.path) }
 @MainActor final class Store: ObservableObject {
@@ -83,6 +88,12 @@ struct Activity:UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController:UIActivityViewController,context:Context){}
 }
 
+struct MediaKey:Hashable {
+    let url:URL
+    let trackIndex:Int
+    var cacheKey:NSString { "\(trackIndex):\(url.path)" as NSString }
+}
+
 @MainActor final class Studio:ObservableObject {
     @Published var batch=Batch()
     @Published var page=Page.deck
@@ -94,7 +105,32 @@ struct Activity:UIViewControllerRepresentable {
     @Published var prompt=false
     @Published var playing=false
     @Published var hideFilenames=true
-    @Published var preview=[Double]()
+    @Published private(set) var preview=[Double]()
+    private let waveforms=NSCache<NSString,NSArray>()
+    let thumbnails=NSCache<NSString,UIImage>()
+
+    init() {
+        waveforms.countLimit=64
+        thumbnails.countLimit=32
+    }
+
+    func mediaKey(_ item:Item)->MediaKey {
+        MediaKey(url:item.input(root),trackIndex:item.index)
+    }
+
+    func loadPreview(_ key:MediaKey?) async {
+        stop()
+        guard let key else {preview=[];return}
+        if let cached=waveforms.object(forKey:key.cacheKey) as? [Double] {
+            preview=cached
+            return
+        }
+        preview=[]
+        let peaks=await Task.detached {Engine.preview(key.url,key.trackIndex)}.value
+        if !peaks.isEmpty {waveforms.setObject(peaks as NSArray,forKey:key.cacheKey)}
+        if !Task.isCancelled {preview=peaks}
+    }
+
     @Published var language=UserDefaults.standard.string(forKey:"language") ?? Bundle.main.preferredLocalizations.first ?? "en"
     let root=URL.applicationSupportDirectory.appendingPathComponent("Audio")
     let started=Date()
@@ -172,9 +208,9 @@ struct Activity:UIViewControllerRepresentable {
         DispatchQueue.global(qos:.userInitiated).async {
             var b=initial
             do {
-                let all=try b.run(base,pro:pro,retry:retry) { state,i in
+                let all=try b.run(base,pro:pro,retry:retry,update:{ state,i in
                     DispatchQueue.main.async { self.batch=state;self.working=i }
-                }
+                })
                 let final=b
                 DispatchQueue.main.async {
                     self.batch=final

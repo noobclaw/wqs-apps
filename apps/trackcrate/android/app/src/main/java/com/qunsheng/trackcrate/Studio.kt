@@ -5,6 +5,8 @@ import android.content.*
 import android.content.res.Configuration
 import android.graphics.*
 import android.media.MediaPlayer
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -18,7 +20,21 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.*
 
-val languages=listOf("en","zh-Hant","zh-Hans","ja","ko","de","fr","es","pt-BR","it")
+val languages=linkedMapOf(
+    "en" to "English", "zh-Hant" to "繁體中文", "zh-Hans" to "简体中文",
+    "ja" to "日本語", "ko" to "한국어", "de" to "Deutsch", "fr" to "Français",
+    "es" to "Español", "pt-BR" to "Português (Brasil)", "it" to "Italiano"
+)
+
+fun supportedLanguage(locale:Locale):String = when (locale.language) {
+    "zh" -> if (locale.script=="Hant" || (locale.script.isEmpty() && locale.country in setOf("TW","HK","MO"))) "zh-Hant" else "zh-Hans"
+    "pt" -> "pt-BR"
+    else -> locale.language.takeIf { it in languages } ?: "en"
+}
+
+data class MediaKey(val source:String,val trackIndex:Int)
+val Item.mediaKey get()=MediaKey(source,index)
+
 const val PRIVACY="https://bigpump.cc/privacy/"
 const val SUPPORT="mailto:lineascription@gmail.com"
 enum class Page { DECK, SETTINGS, SHARE, PAYWALL, INSPECTOR }
@@ -32,9 +48,35 @@ class Studio(private val app:Application):AndroidViewModel(app) {
     var busy by mutableStateOf(true)
     var working by mutableIntStateOf(-1)
     var inspect by mutableIntStateOf(0)
-    var language by mutableStateOf(prefs.getString("lang",null) ?: Locale.getDefault().toLanguageTag())
+    var language by mutableStateOf(prefs.getString("lang",null)?.takeIf { it in languages } ?: supportedLanguage(Locale.getDefault()))
     var hideFilenames by mutableStateOf(true)
     var playing by mutableStateOf(false)
+    // Keep decoded media across navigation and configuration changes. Never cache a failed read.
+    val waveforms=LruCache<MediaKey,List<Double>>(64)
+    val thumbnails=LruCache<MediaKey,Bitmap>(32)
+    private val mediaDispatcher=Dispatchers.IO.limitedParallelism(2)
+
+    suspend fun waveform(key:MediaKey):List<Double> = withContext(mediaDispatcher) {
+        waveforms.get(key) ?: runCatching {
+            Engine.preview(File(root,key.source),key.trackIndex)
+        }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) waveforms.put(key,it) }
+    }
+
+    suspend fun thumbnail(key:MediaKey):Bitmap? = withContext(mediaDispatcher) {
+        thumbnails.get(key) ?: runCatching {
+            val retriever=MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(File(root,key.source).path)
+                val scaled=if (android.os.Build.VERSION.SDK_INT>=27) {
+                    runCatching {
+                        retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,240,160)
+                    }.getOrNull()
+                } else null
+                scaled ?: retriever.getFrameAtTime(0)?.let {Bitmap.createScaledBitmap(it,240,160,true)}
+            } finally {retriever.release()}
+        }.getOrNull()?.also {thumbnails.put(key,it)}
+    }
+
     private var player:MediaPlayer?=null
     private val start=System.currentTimeMillis()/1000
     private var error=false

@@ -3,7 +3,6 @@ package com.qunsheng.trackcrate
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -32,12 +32,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.*
-import java.io.File
 import java.util.Locale
 
 private val palette @Composable get()=MaterialTheme.colorScheme
@@ -106,11 +106,10 @@ class MainActivity:ComponentActivity() {
     @Composable fun Root(dark:Boolean) {
         val page=vm.page
         val b=vm.batch
-        val first=b.selection.firstOrNull()
-        val preview by produceState<List<Double>>(emptyList(),first?.source,first?.index) {
-            value=if (first==null) emptyList() else withContext(Dispatchers.IO) {
-                runCatching {Engine.preview(File(vm.root,first.source),first.index)}.getOrDefault(emptyList())
-            }
+        val media=b.selection.firstOrNull()?.mediaKey
+        var preview by remember(media) {mutableStateOf(media?.let {vm.waveforms.get(it)}.orEmpty())}
+        LaunchedEffect(media) {
+            if (media!=null && preview.isEmpty()) preview=vm.waveform(media)
         }
         val theme=if (dark || page==Page.PAYWALL) darkColorScheme(
             background=Color(0xff131218),surface=Color(0xff1d1b26),surfaceVariant=Color(0xff282534),
@@ -132,7 +131,7 @@ class MainActivity:ComponentActivity() {
                                 Page.INSPECTOR -> b.items.getOrNull(vm.inspect)?.let {Inspector(b,it)}
                                 Page.SETTINGS -> Settings(b,preview)
                                 Page.SHARE -> CardPreview(b,preview,false)
-                                Page.PAYWALL -> Paywall(b,preview)
+                                Page.PAYWALL -> Paywall()
                             }
                             if (page==Page.SETTINGS && stacked) Spacer(Modifier.height(12.dp))
                         }
@@ -196,15 +195,21 @@ class MainActivity:ComponentActivity() {
             else Row(Modifier.padding(vertical=8.dp),horizontalArrangement=space) {Buttons(Modifier.weight(1f))}
         }
     }
+    @Composable private fun LargeMetric(label:String,bytes:Double,color:Color) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=space,verticalAlignment=Alignment.CenterVertically) {
+            Text(label,Modifier.weight(1f),fontSize=12.sp,lineHeight=15.sp,color=palette.onSurfaceVariant)
+            Text(mb(bytes),fontSize=16.sp,lineHeight=20.sp,color=color,fontWeight=FontWeight.Bold,style=digit)
+        }
+    }
+
     @Composable private fun Deck(b:Batch,preview:List<Double>) {
         val data=Payload(b,preview,false)
         val first=b.selection.firstOrNull()
         val format=b.format
         Panel(22) {
             if (stacked) {
-                Metric(l(R.string.source),data.source,palette.onSurface)
-                Metric(l(R.string.estimate),data.result,palette.primary)
-                Pill("${data.change}%")
+                LargeMetric(l(R.string.source),data.source,palette.onSurface)
+                LargeMetric(l(R.string.estimate),data.result,palette.primary)
             } else Row(verticalAlignment=Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {Metric(l(R.string.source),data.source,palette.onSurface)}
                 Box(Modifier.weight(1f)) {Metric(l(R.string.estimate),data.result,palette.primary)}
@@ -214,12 +219,14 @@ class MainActivity:ComponentActivity() {
                 IconButton({if (first!=null) vm.play(first)}) {
                     Icon(if (vm.playing) Icons.Default.PauseCircle else Icons.Default.PlayCircle,l(R.string.preview),Modifier.size(40.dp),tint=palette.primary)
                 }
-                BitratePayloadMeter(data,Modifier.weight(1f))
+                val ready=preview.isNotEmpty() && data.peaks.any {it>0.0}
+                BitratePayloadMeter(data,Modifier.weight(1f).testTag(if (ready) "waveform-loaded" else "waveform"))
+                if (stacked) Pill("${data.change}%")
             }
             first?.track?.let {t->
                 Adaptive {
-                    Text(t.technical,fontSize=12.sp,color=palette.onSurfaceVariant,style=digit)
-                    if (format.passthrough(t)) Pill("» "+l(R.string.direct),green)
+                    Text(t.technical,fontSize=12.sp,lineHeight=16.sp,color=palette.onSurfaceVariant,style=digit)
+                    if (!stacked && format.passthrough(t)) Pill("» "+l(R.string.direct),green)
                     if (format.kind=="wav") Pill("PCM · 16 bit",if (green==Color(0xff34d399)) Color(0xfffbbf24) else Color(0xffb45309))
                 }
             }
@@ -229,27 +236,11 @@ class MainActivity:ComponentActivity() {
                 val selected=kind==format.kind
                 Box(Modifier.weight(1f).background(if (selected) palette.surface else Color.Transparent,shape)
                     .clickable {vm.update(b.copy(format=format.copy(kind=kind)))}.padding(vertical=10.dp),contentAlignment=Alignment.Center) {
-                    Text(kind.uppercase(),color=if (selected) palette.primary else palette.onSurfaceVariant,fontWeight=FontWeight.Bold,fontSize=15.sp)
+                    Text(kind.uppercase(),color=if (selected) palette.primary else palette.onSurfaceVariant,fontWeight=FontWeight.Bold,fontSize=15.sp,lineHeight=19.sp)
                 }
             }
         }
-        if (format.kind!="wav") {
-            @Composable fun Choice(k:Int,mod:Modifier) {
-                val selected=(if (format.kind=="m4a" && format.direct) 0 else format.kbps)==k
-                Box(mod.clip(shape).background(if (selected) palette.primary.copy(alpha=.1f) else palette.surface)
-                    .border(1.dp,if (selected) palette.primary else palette.outline,shape).clickable {
-                        vm.update(b.copy(format=format.copy(kbps=if (k==0) format.kbps else k,direct=k==0)))
-                    }.padding(7.dp),contentAlignment=Alignment.Center) {
-                    Text(if (k==0) l(R.string.direct) else "${k}k",fontSize=12.sp,
-                        color=if (selected) palette.primary else palette.onSurfaceVariant,style=digit)
-                }
-            }
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                listOf(128,192,320).forEach {Choice(it,Modifier.weight(1f))}
-                if (format.kind=="m4a" && !stacked) Choice(0,Modifier.weight(1.65f))
-            }
-            if (stacked && format.kind=="m4a") Choice(0,Modifier.fillMaxWidth())
-        }
+        if (format.kind!="wav") BitrateSelector(b)
         val all=b.selection.size==b.items.size
         Adaptive {
             Heading(l(R.string.queue)+" · "+b.items.size)
@@ -273,25 +264,56 @@ class MainActivity:ComponentActivity() {
             }
         }
     }
-    @Composable private fun RowInfo(row:Item) {
-        val thumb by produceState<Bitmap?>(null,row.source) {
-            value=withContext(Dispatchers.IO) {
-                runCatching {
-                    val retriever=MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(File(vm.root,row.source).path)
-                        if (android.os.Build.VERSION.SDK_INT>=27) {
-                            retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,240,160)
-                        } else {
-                            retriever.frameAtTime?.let {Bitmap.createScaledBitmap(it,240,160,true)}
-                        }
-                    } finally {retriever.release()}
-                }.getOrNull()
+    @Composable private fun BitrateSelector(b:Batch) {
+        val format=b.format
+        val directLabel=l(R.string.direct)
+        val style=MaterialTheme.typography.bodyMedium.copy(fontSize=12.sp,lineHeight=16.sp,fontFeatureSettings="tnum")
+        val measurer=rememberTextMeasurer()
+        val directWidth=with(LocalDensity.current) {measurer.measure(directLabel,style).size.width.toDp()}+16.dp
+        @Composable fun Choice(k:Int,mod:Modifier) {
+            val selected=(if (format.kind=="m4a" && format.direct) 0 else format.kbps)==k
+            Box(mod.heightIn(min=44.dp).clip(shape)
+                .background(if (selected) palette.primary.copy(alpha=.1f) else palette.surface)
+                .border(1.dp,if (selected) palette.primary else palette.outline,shape)
+                .testTag("bitrate-$k")
+                .selectable(selected=selected,role=Role.RadioButton) {
+                    vm.update(b.copy(format=format.copy(kbps=if (k==0) format.kbps else k,direct=k==0)))
+                }.padding(horizontal=7.dp,vertical=5.dp),contentAlignment=Alignment.Center) {
+                Text(if (k==0) directLabel else "${k}k",style=style,
+                    color=if (selected) palette.primary else palette.onSurfaceVariant)
             }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val gap=Arrangement.spacedBy(6.dp)
+            val m4a=format.kind=="m4a"
+            val wrap=m4a && (stacked || directWidth>(maxWidth-18.dp)*(1.65f/4.65f))
+            if (wrap) {
+                Column(verticalArrangement=gap) {
+                    Row(horizontalArrangement=gap) {
+                        Choice(128,Modifier.weight(1f))
+                        Choice(192,Modifier.weight(1.25f))
+                    }
+                    Row(horizontalArrangement=gap) {
+                        Choice(320,Modifier.weight(1f))
+                        Choice(0,Modifier.weight(1.25f))
+                    }
+                }
+            } else Row(horizontalArrangement=gap) {
+                listOf(128,192,320).forEach {Choice(it,Modifier.weight(1f))}
+                if (m4a) Choice(0,Modifier.weight(1.65f))
+            }
+        }
+    }
+
+    @Composable private fun RowInfo(row:Item) {
+        val media=row.mediaKey
+        var thumb by remember(media) {mutableStateOf(vm.thumbnails.get(media))}
+        LaunchedEffect(media) {
+            if (thumb==null) thumb=vm.thumbnail(media)
         }
         Adaptive {
             Box(Modifier.size(72.dp,56.dp).clip(RoundedCornerShape(8.dp)).background(palette.surfaceVariant)) {
-                thumb?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}
+                thumb?.let {Image(it.asImageBitmap(),null,Modifier.fillMaxSize().testTag("thumbnail-loaded"),contentScale=ContentScale.Crop)}
                 Text(duration(row.track?.seconds ?: 0.0),Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha=.65f)).padding(3.dp),
                     color=Color.White,fontSize=11.sp,style=digit)
             }
@@ -364,11 +386,10 @@ class MainActivity:ComponentActivity() {
         }
         Panel {
             Box {
-                Setting(Icons.Default.Language,R.string.language,vm.language){menu=true}
+                Setting(Icons.Default.Language,R.string.language,languages.getValue(vm.language)){menu=true}
                 DropdownMenu(menu,{menu=false}) {
-                    languages.forEach {code->
-                        val locale=Locale.forLanguageTag(code)
-                        DropdownMenuItem(text={Text(locale.getDisplayName(locale))},onClick={vm.language(code);menu=false})
+                    languages.forEach { (code,name) ->
+                        DropdownMenuItem(text={Text(name)},onClick={vm.language(code);menu=false})
                     }
                 }
             }
@@ -381,7 +402,7 @@ class MainActivity:ComponentActivity() {
         }
         CardPreview(b,preview,true)
     }
-    @Composable private fun Paywall(b:Batch,preview:List<Double>) {
+    @Composable private fun Paywall() {
         Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(18.dp)) {
             Image(hero.asImageBitmap(),null,Modifier.size(140.dp))
             Text("TrackCrate Pro",fontFamily=displayFace,fontSize=32.sp)
@@ -402,8 +423,6 @@ class MainActivity:ComponentActivity() {
                 TextButton({open(PRIVACY)}){Text(l(R.string.privacy))}
             }
         }
-        HorizontalDivider()
-        CardPreview(b,preview,true)
     }
     @Composable private fun CardPreview(b:Batch,preview:List<Double>,compact:Boolean) {
         val card=remember(b,preview,vm.hideFilenames,vm.language) {

@@ -144,6 +144,14 @@ class MediaTests {
 class Screens {
     @get:Rule val compose=createAndroidComposeRule<MainActivity>()
     private fun capture(name:String) {
+        if (name.startsWith("deck-")) {
+            compose.waitUntil(45000) {
+                compose.onAllNodesWithTag("thumbnail-loaded",useUnmergedTree=true)
+                    .fetchSemanticsNodes().size==3 &&
+                    compose.onAllNodesWithTag("waveform-loaded",useUnmergedTree=true)
+                        .fetchSemanticsNodes().size==1
+            }
+        }
         compose.waitForIdle()
         val bitmap=compose.onRoot().captureToImage().asAndroidBitmap()
         val values=ContentValues().apply {
@@ -183,10 +191,13 @@ class Screens {
         compose.runOnIdle {vm.back()}
         compose.onNodeWithTag("settings").performClick()
         compose.onNodeWithText("Language").assertIsDisplayed()
+        compose.onNodeWithText("English",useUnmergedTree=true).assertIsDisplayed()
+        compose.onNodeWithTag("card").assertExists()
         compose.onNodeWithText("Privacy Policy").assertIsDisplayed()
         capture("settings")
         compose.runOnIdle {vm.back()}
         compose.onNodeWithTag("share").performClick()
+        compose.onNodeWithTag("card").assertExists()
         capture("share")
         val initial=vm.batch
         compose.runOnIdle {
@@ -195,15 +206,23 @@ class Screens {
             vm.extract()
             assertEquals(Page.PAYWALL,vm.page)
         }
+        compose.onNodeWithTag("card").assertDoesNotExist()
         capture("paywall")
         for (lang in listOf("zh-Hant","ja","de")) {
             compose.runOnIdle {vm.batch=initial;vm.page=Page.DECK;vm.language=lang}
             capture("deck-$lang")
         }
         compose.runOnIdle {scale=2f}
+        for (rate in listOf(128,192,320,0)) {
+            compose.onNodeWithTag("bitrate-$rate").assertIsDisplayed().assertHasClickAction()
+        }
+        compose.onNodeWithTag("bitrate-320").performClick().assertIsSelected()
+        compose.onNodeWithTag("bitrate-0").assertTextEquals("Direktkopie").performClick().assertIsSelected()
+        compose.runOnIdle {assertTrue(vm.batch.format.direct)}
         capture("deck-de-2.0x-large")
         compose.runOnIdle {vm.navigate(Page.SETTINGS)}
         compose.onNodeWithText("Sprache").assertIsDisplayed()
+        compose.onNodeWithText("Deutsch",useUnmergedTree=true).assertIsDisplayed()
         capture("settings-de-2.0x-large")
     }
 }

@@ -13,7 +13,7 @@ func validateMedia(_ source:URL)throws {
     try require(tracks.count>=2,"missing tracks")
     for t in tracks {
         let reader=try AVAssetReader(asset:asset)
-        let output:[String:Any] = t.mediaType == .video ? [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA] : [AVFormatIDKey:kAudioFormatLinearPCM,AVLinearPCMBitDepthKey:16]
+        let output:[String:Any] = t.mediaType == .video ? [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA] : Engine.pcm16Settings
         let stream=AVAssetReaderTrackOutput(track:t,outputSettings:output)
         reader.add(stream)
         guard reader.startReading() else {throw reader.error ?? Failure.invalid}
@@ -68,18 +68,19 @@ func stress(_ portable:Bool)throws {
             for _ in 0..<t.channels {try encoder.push(value)}
         }
         try encoder.finish()
+        try require(abs(Double(packets.count)/fmt.estimate(t)-1)<=0.1,"MP3 estimate")
         try packets.write(to:dst)
         let audio=try AVAudioFile(forReading:dst,commonFormat:.pcmFormatFloat32,interleaved:false)
         let seconds=Double(audio.length)/audio.fileFormat.sampleRate
         try require(abs(t.seconds-seconds)<0.5,"CBR duration")
         return Report(kind:.mp3,passthrough:false,seconds:seconds,rms:0,bytes:dst.size,peaks:[])
     }
-    try b.run(root,pro:true,extractor:extract){_,i in order.append(i)}
+    try b.run(root,pro:true,extractor:extract,update:{_,i in order.append(i)})
     b=try Batch.load(root)
     try require(order==Array(0..<12) && b.items[3].failed && b.items.compactMap(\.report).count==11,"isolation")
     try Data(contentsOf:samples[0]).write(to:rows[3].input(root))
     order=[]
-    try b.run(root,pro:true,retry:true,extractor:extract){_,i in order.append(i)}
+    try b.run(root,pro:true,retry:true,extractor:extract,update:{_,i in order.append(i)})
     try require(order==[3] && b.items.allSatisfy{$0.report != nil},"retry")
     let files=try b.exports(root)
     let zip=try Archive.zip(files)
@@ -93,12 +94,17 @@ do {
     if CommandLine.arguments.contains("--portable") {
         for (i,url) in samples.enumerated() {
             for track in try Engine.inspect(url) {
+                // Exercise the validation reader initializer even without a decoder service.
+                let audio=AVURLAsset(url:url).tracks(withMediaType:.audio)[track.index]
+                _=AVAssetReaderTrackOutput(track:audio,outputSettings:Engine.pcm16Settings)
                 let target=root.appendingPathComponent("direct-\(i)-\(track.index).m4a")
                 let bytes=try compressed(url,track.index)
                 _=try compressed(url,track.index,target)
                 let copy=try compressed(target,0)
                 try require(bytes==copy && !copy.isEmpty,"AAC passthrough changed bytes")
-                print(target.lastPathComponent,bytes.count,"AAC bytes unchanged")
+                let ratio=Double(target.size)/Format().estimate(track)
+                try require(abs(ratio-1)<=0.1,"M4A estimate")
+                print(target.lastPathComponent,bytes.count,"AAC bytes unchanged, size ratio",ratio)
             }
         }
         let wave=root.appendingPathComponent("control.wav")

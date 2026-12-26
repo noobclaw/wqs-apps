@@ -17,19 +17,25 @@ extension View {
     }
 }
 struct Thumb:View {
-    let url:URL
+    let media:MediaKey
+    let cache:NSCache<NSString,UIImage>
     let duration:Double
     @State private var bitmap:UIImage?
     var body:some View {
         ZStack(alignment:.bottomTrailing) {
             Color.soft
-            if let bitmap {Image(uiImage:bitmap).resizable().scaledToFill().frame(width:70,height:56).clipped()}
+            if let bitmap=bitmap ?? cache.object(forKey:media.cacheKey) {Image(uiImage:bitmap).resizable().scaledToFill().frame(width:70,height:56).clipped()}
             Text(timeLabel(duration)).font(.caption2.bold().monospacedDigit()).foregroundStyle(.white).padding(3).background(.black.opacity(0.7))
-        }.frame(width:70,height:56).clipShape(RoundedRectangle(cornerRadius:8)).task(id:url) {
-            let generator=AVAssetImageGenerator(asset:AVURLAsset(url:url))
+        }.frame(width:70,height:56).clipShape(RoundedRectangle(cornerRadius:8)).task(id:media) {
+            if let cached=cache.object(forKey:media.cacheKey) {bitmap=cached;return}
+            let generator=AVAssetImageGenerator(asset:AVURLAsset(url:media.url))
             generator.appliesPreferredTrackTransform=true
             generator.maximumSize=CGSize(width:260,height:260)
-            if let (image,_)=try? await generator.image(at:.zero) {bitmap=UIImage(cgImage:image)}
+            if let (image,_)=try? await generator.image(at:.zero) {
+                let value=UIImage(cgImage:image)
+                cache.setObject(value,forKey:media.cacheKey)
+                if !Task.isCancelled {bitmap=value}
+            }
         }
     }
 }
@@ -83,12 +89,8 @@ struct Deck:View {
             if let key=env["TC_PAGE"] {s.page=Page(rawValue:key) ?? .deck;forcedDark=env["TC_DARK"]=="1"}
             #endif
         }
-        .task(id:(first?.source ?? "")+String(first?.index ?? 0)) {
-            s.stop()
-            guard let item=first else {s.preview=[];return}
-            let url=item.input(s.root)
-            let values=await Task.detached { Engine.preview(url,item.index) }.value
-            if !Task.isCancelled {s.preview=values}
+        .task(id:first.map(s.mediaKey)) {
+            await s.loadPreview(first.map(s.mediaKey))
         }
         .onChange(of:s.page) {_,_ in s.stop()}
         .confirmationDialog(l("add"),isPresented:$picking) {
@@ -156,10 +158,49 @@ struct Deck:View {
         }
     }
     func metric(_ key:String,_ amount:Double,_ color:Color)->some View {
-        VStack(alignment:.leading,spacing:4) {
+        let fields=large ? AnyLayout(HStackLayout(spacing:8)) : AnyLayout(VStackLayout(alignment:.leading,spacing:4))
+        return fields {
             Text(l(key)).font(.caption).foregroundStyle(Color.muted)
-            Text(mb(amount)).font(.title3.bold().monospacedDigit()).foregroundStyle(color)
+            if large {Spacer(minLength:0)}
+            Text(mb(amount)).font(large ? .subheadline.bold() : .title3.bold()).monospacedDigit().foregroundStyle(color)
         }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+    func bitrateChoice(_ n:Int,singleLine:Bool=false)->some View {
+        let active=(b.format.direct && b.format.kind == .m4a ? 0:b.format.kbps)==n
+        return Button {
+            s.batch.format.direct=n==0
+            if n>0 {s.batch.format.kbps=n}
+            s.save()
+        } label:{
+            Text(n==0 ? l("direct"):"\(n)k").font(.caption.bold())
+                .fixedSize(horizontal:singleLine,vertical:true)
+                .multilineTextAlignment(.center).padding(.horizontal,8).padding(.vertical,6)
+                .frame(maxWidth:.infinity,minHeight:44)
+                .foregroundStyle(active ? Color.plum:Color.muted)
+                .background(active ? Color.plum.opacity(0.1):Color.panel,in:Capsule())
+                .overlay(Capsule().stroke(active ? Color.plum:Color.line))
+                .contentShape(Rectangle())
+        }.accessibilityIdentifier("bitrate-\(n)")
+    }
+    var bitrateGrid:some View {
+        VStack(spacing:6) {
+            HStack(spacing:6) {bitrateChoice(128);bitrateChoice(192)}
+            HStack(spacing:6) {bitrateChoice(320);bitrateChoice(0)}
+        }
+    }
+    @ViewBuilder var bitrateSelector:some View {
+        if b.format.kind == .mp3 {
+            HStack(spacing:6) {bitrateChoice(128);bitrateChoice(192);bitrateChoice(320)}
+        } else if large {
+            bitrateGrid
+        } else {
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:6) {
+                    ForEach([128,192,320,0],id:\.self) {n in bitrateChoice(n,singleLine:true)}
+                }
+                bitrateGrid
+            }
+        }
     }
     @ViewBuilder var deck:some View {
         let data=Payload(b,preview:s.preview,actual:false)
@@ -167,17 +208,18 @@ struct Deck:View {
             layout {
                 metric("source",data.source,.ink)
                 metric("estimate",data.result,.plum)
-                Text(data.percent).pill(.plum)
+                if !large {Text(data.percent).pill(.plum)}
             }
             HStack {
                 if let first {icon(s.playing ? "pause.fill":"play.fill","preview"){s.play(first)}.foregroundStyle(Color.plum)}
                 BitratePayloadMeter(data:data)
+                if large {Text(data.percent).pill(.plum)}
             }
             if let t=first?.track {
                 layout {
                     Text(t.technical).font(.caption.monospacedDigit()).foregroundStyle(Color.muted)
                     Spacer(minLength:0)
-                    if b.format.copy(t) {Text("» "+l("direct")).pill(.mintCheck)}
+                    if !large && b.format.copy(t) {Text("» "+l("direct")).pill(.mintCheck)}
                     if b.format.kind == .wav {Text("PCM · 16 bit").pill(.amber)}
                 }
             }
@@ -194,23 +236,7 @@ struct Deck:View {
                 }
             }
         }.padding(4).background(Color.soft,in:RoundedRectangle(cornerRadius:14))
-        if b.format.kind != .wav {
-            layout {
-                ForEach(b.format.kind == .m4a ? [128,192,320,0]:[128,192,320],id:\.self) { n in
-                    let active=(b.format.direct && b.format.kind == .m4a ? 0:b.format.kbps)==n
-                    Button {
-                        s.batch.format.direct=n==0
-                        if n>0 {s.batch.format.kbps=n}
-                        s.save()
-                    } label:{
-                        Text(n==0 ? l("direct"):"\(n)k").font(.caption.bold()).frame(maxWidth:.infinity).padding(.vertical,9)
-                            .foregroundStyle(active ? Color.plum:Color.muted)
-                            .background(active ? Color.plum.opacity(0.1):Color.panel,in:Capsule())
-                            .overlay(Capsule().stroke(active ? Color.plum:Color.line))
-                    }
-                }
-            }
-        }
+        if b.format.kind != .wav {bitrateSelector}
         layout {
             Text(l("queue")+" · \(b.items.count)").font(.headline)
             Spacer(minLength:0)
@@ -236,7 +262,8 @@ struct Deck:View {
     }
     func rowInfo(_ row:Item)->some View {
         layout {
-            Thumb(url:row.input(s.root),duration:row.track?.seconds ?? 0)
+            let media=s.mediaKey(row)
+            Thumb(media:media,cache:s.thumbnails,duration:row.track?.seconds ?? 0).id(media)
             VStack(alignment:.leading,spacing:5) {
                 Text(row.name).font(.subheadline.bold()).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                 layout {
@@ -314,12 +341,12 @@ struct Deck:View {
         VStack(spacing:14) {
             Menu {
                 ForEach(languages,id:\.self) {code in
-                    Button(Locale(identifier:code).localizedString(forIdentifier:code) ?? code) {
+                    Button(languageNames[code] ?? "English") {
                         s.language=code
                         UserDefaults.standard.set(code,forKey:"language")
                     }
                 }
-            } label:{setting("globe","language",s.language)}
+            } label:{setting("globe","language",languageNames[s.language] ?? "English")}
             Divider()
             Button {openURL(privacyURL)} label:{setting("hand.raised","privacy","bigpump.cc")}
             Divider()
@@ -359,8 +386,6 @@ struct Deck:View {
                 Link(l("privacy"),destination:privacyURL)
             }.foregroundStyle(Color.plum).font(.subheadline.bold())
             if let key=store.message {Text(l(key))}
-            Divider()
-            card(true)
         }
     }
     @ViewBuilder func card(_ compact:Bool)->some View {
