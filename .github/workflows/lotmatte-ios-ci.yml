@@ -1,0 +1,98 @@
+name: LotMatte iOS CI
+on:
+  push:
+    branches: [app/lotmatte, main]
+    paths:
+      - apps/lotmatte/ios/**
+      - apps/lotmatte/scripts/**
+      - apps/lotmatte/design/icon-option-c.png
+      - .github/workflows/lotmatte-ios-ci.yml
+  pull_request:
+    paths:
+      - apps/lotmatte/ios/**
+      - apps/lotmatte/scripts/**
+      - apps/lotmatte/design/icon-option-c.png
+      - .github/workflows/lotmatte-ios-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify resources and identity
+        run: |
+          set -euo pipefail
+          python3 apps/lotmatte/scripts/verify.py
+          cmp apps/lotmatte/design/icon-option-c.png apps/lotmatte/ios/LotMatte/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Stress-test 100 serial exports and extract the ZIP
+        run: bash apps/lotmatte/scripts/check.sh
+      - name: Generate project and boot iPhone 16
+        working-directory: apps/lotmatte/ios
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          mkdir -p ci-out
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys,subprocess
+          devices=json.load(sys.stdin)["devices"]
+          for runtime in sorted((k for k in devices if ".iOS-" in k),key=lambda k:tuple(map(int,k.split(".iOS-")[1].split("-"))),reverse=True):
+              for d in devices[runtime]:
+                  if d["name"]=="iPhone 16" and d["isAvailable"]:
+                      print(d["udid"])
+                      sys.exit()
+          runtimes=json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"]
+          ios=[r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
+          if not ios: sys.exit("No available iOS runtime")
+          runtime=max(ios,key=lambda r:tuple(map(int,r["version"].split("."))))
+          print(subprocess.check_output(["xcrun","simctl","create","iPhone 16","com.apple.CoreSimulator.SimDeviceType.iPhone-16",runtime["identifier"]],text=True).strip())')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$SIM_ID" -b
+      - name: Run XCTest and XCUITest
+        working-directory: apps/lotmatte/ios
+        run: |
+          xcodebuild test -project LotMatte.xcodeproj -scheme LotMatte \
+            -destination "platform=iOS Simulator,id=$SIM_ID" -parallel-testing-enabled NO \
+            -derivedDataPath DerivedData -resultBundlePath ci-out/LotMatte.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Verify built iPhone app
+        working-directory: apps/lotmatte/ios
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          app = Path("DerivedData/Build/Products/Debug-iphonesimulator/LotMatte.app")
+          p = plistlib.loads((app/"Info.plist").read_bytes())
+          assert p["UIDeviceFamily"] == [1]
+          assert str(p["APP_STORE_ID"]) == "6852372188"
+          assert p["CFBundleIdentifier"] == "com.qunsheng.lotmatte"
+          assert "NSPhotoLibraryUsageDescription" not in p
+          assert p["ITSAppUsesNonExemptEncryption"] is False
+          assert p["UISupportedInterfaceOrientations"] == ["UIInterfaceOrientationPortrait"]
+          for lang in "en zh-Hant zh-Hans ja ko de fr es pt-BR it".split():
+              for table in ["Localizable", "InfoPlist"]:
+                  assert (app / (lang+".lproj") / (table+".strings")).is_file()
+          PY
+      - name: Gate test results and screenshots
+        if: always()
+        working-directory: apps/lotmatte/ios
+        run: python3 ci_results.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lotmatte-ios-screenshots
+          path: apps/lotmatte/ios/ci-out/screenshots
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lotmatte-ios-results
+          path: |
+            apps/lotmatte/ios/ci-out/TC-RESULT-ios.md
+            apps/lotmatte/ios/ci-out/LotMatte.xcresult
+          if-no-files-found: error
