@@ -16,7 +16,7 @@
 | `TC-IAP-02` | P0 | A/D | PLAN §6 / 买断与恢复 | StoreKit Testing / Play Billing 沙盒完成 `com.qunsheng.formdock.pro_unlock` 购买 → 第 3 份立刻放行；重启保持永久解锁；重装点 `Restore Purchases` 恢复。 |
 | `TC-L10N-01` | P0 | U | 铁律 7 / 10 语覆盖 | 校验 `en / zh-Hant / zh-Hans / ja / ko / de / fr / es / pt-BR / it` 10 语言键集合 100% 一致、无空值、无未翻译占位符。 |
 | `TC-L10N-02` | P0 | A/M | 铁律 7 / 应用内切换 | 首屏点齿轮 → Settings 第 1 行实时切换 `en → zh-Hant → ja → de` 不跳系统设置；4 语截屏无溢出、无截断。 |
-| `TC-SET-01` | P0 | A/M | 铁律 7 & AppleID-2 隔离 | Settings 第 1 行 Language、第 2 行 Privacy Policy（`https://upgeo.ai/privacy/`）不滚动可见；全仓 grep 严禁出现 `256btc.com`、`com.lauraco`、`com.noobclaw`、`laura`、`github.com`。 |
+| `TC-SET-01` | P0 | A/M | 铁律 7 & AppleID-2 隔离 | Settings 第 1 行 Language、第 2 行 Privacy Policy（`https://bigpump.cc/privacy/`）不滚动可见；全仓 grep 严禁出现 `256btc.com`、`com.lauraco`、`com.noobclaw`、`laura`、`github.com`。 |
 | `TC-SHR-01` | P0 | A/M | 铁律 10 / 成果分享卡 | 首屏显眼分享按钮 → 生成 `1080×1350` PNG 统计卡；默认隐藏文件名与个人字段；切换显示开关后卡片更新且与真实数据一致。 |
 | `TC-REV-01` | P0 | U | 铁律 13 / 好评引导 | 首启 5 分钟内、报错态、付费墙不弹；完成第 2 份导出且冷却 ≥30 天触发（iOS 两步卡片；Android 直调 Play In-App Review API 无前置筛选卡）。 |
 | `TC-UI-01` | P0 | M | 03-UIUX F10/F11/V1–V10 | 动态字体 2.0× 不拆词不溢出、浅/深模式对比度达标、iPhone 竖屏 `UIDeviceFamily=[1]`、首屏 ≤2 次点击开始填表、AppIcon 与 V10 审定 3D PBR 稿逐字节一致。 |

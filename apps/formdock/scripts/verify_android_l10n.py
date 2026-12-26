@@ -54,7 +54,7 @@ for path in root.rglob("*"):
         ET.parse(path)
 code = "\n".join(sources)
 missing = set(re.findall(r"R\.string\.(\w+)", code)) - base.keys()
-if missing or "https://upgeo.ai/privacy/" not in code:
+if missing or "https://bigpump.cc/privacy/" not in code:
     errors.append(f"Missing string references or policy URL: {missing}")
 if errors:
     sys.exit("\n".join(errors))

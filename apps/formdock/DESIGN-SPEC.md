@@ -66,5 +66,5 @@
 3. **`ui-03-paywall.png`（永久买断付费页 · 铁律 4 & 19）**：
    - `2/2 Free watermark-free PDFs used · Pay Once. Own Forever.`；
    - 4 条直击差评权益（Unlimited Flattened PDF Exports / Reusable Field Vault & Multi-Signatures / 1-Tap Multi-Page Stamp / 100% Offline, Original PDFs Untouched）；
-   - 动态商店价格槽（示例 `$14.99 One-Time`）+ 主按钮 `Unlock FormDock Forever` + 承诺小字（完整无裁切）+ `Restore Purchases` + `Privacy Policy`（`upgeo.ai`）。
+   - 动态商店价格槽（示例 `$14.99 One-Time`）+ 主按钮 `Unlock FormDock Forever` + 承诺小字（完整无裁切）+ `Restore Purchases` + `Privacy Policy`（`bigpump.cc`）。
 4. **`ui-04-dock-dark.png`（首屏签审台 · 深色模式）**：深石墨 `#121417` + 亮黄铜 `#E3AF3C` 高对比验证。

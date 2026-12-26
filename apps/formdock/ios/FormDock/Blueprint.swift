@@ -197,7 +197,7 @@ struct PickerController: UIViewControllerRepresentable {
 }
 struct Privacy: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: URL(string: "https://upgeo.ai/privacy/")!)
+        SFSafariViewController(url: URL(string: "https://bigpump.cc/privacy/")!)
     }
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

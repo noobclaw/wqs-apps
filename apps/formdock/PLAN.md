@@ -4,7 +4,7 @@
 > Apple 账号：`AppleID-2`（`qunsheng wang`，Team `32LC7XDUPD`，`primaryLocale = en-US`）
 > Android 账号：`GP-公司`　打包仓：`noobclaw/wqs-apps`（分支 `app/formdock`）
 > Bundle ID / Package：`com.qunsheng.formdock`　永久买断商品 ID：`com.qunsheng.formdock.pro_unlock`
-> 独立隐私页：`https://upgeo.ai/privacy/`（与 `AppleID-1` 零关联）
+> 独立隐私页：`https://bigpump.cc/privacy/`（与 `AppleID-1` 零关联）
 > 配套文档：`DESIGN-SPEC.md` · `TEST-CASES.md` · `ACCEPTANCE.md` · 调研实证：`noobclaw/laura/research/round-09-2026-12-25-mac2-top5-portfolio.md`
 
 ---
@@ -67,7 +67,7 @@
 4. **Settings（设置页，严格遵守铁律 7 & 13）**：
    - 顶部 Pro 解锁卡
    - **第 1 行：Language（10 语言实时切换，不跳系统设置）**
-   - **第 2 行：Privacy Policy（`https://upgeo.ai/privacy/`，App 内打开）**
+   - **第 2 行：Privacy Policy（`https://bigpump.cc/privacy/`，App 内打开）**
    - Default Signature Ink & Date Format（默认墨水色、日期格式）
    - Backup & Restore Vault（导出/导入字段档案 JSON 备份）
    - **常驻行：Rate FormDock** + Send Feedback（`lineascription@gmail.com`）+ Fonts & Licenses
@@ -80,7 +80,7 @@
 
 ## 8. 隐私、多语言、分享与好评（四件套强制）
 - **10 种语言 100% 覆盖**：`en`（`primaryLocale = en-US`）、`zh-Hant`、`zh-Hans`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`it`。
-- **独立隐私页**：固定 **`https://upgeo.ai/privacy/`**（零 `256btc.com` / `laura` / `com.lauraco` / `com.noobclaw` / `github.com`）。
+- **独立隐私页**：固定 **`https://bigpump.cc/privacy/`**（零 `256btc.com` / `laura` / `com.lauraco` / `com.noobclaw` / `github.com`）。
 - **分享卡**：首屏可见 `square.and.arrow.up` -> `1080×1350` 蓝图风签审统计卡，**隐私脱敏默认开启**（隐藏所有文档名与个人字段）。
 - **好评引导**：完成第 2 份签署 PDF 导出（且非首次启动 5 分钟内、非报错/付费页、冷却 ≥30 天）触发：iOS 两步卡片（`Enjoying FormDock?` → Yes 调系统 review / Not yet 转邮件反馈）；Android 直调 Play In-App Review API。
 - **只发 iPhone 竖屏**（`TARGETED_DEVICE_FAMILY=1`）。

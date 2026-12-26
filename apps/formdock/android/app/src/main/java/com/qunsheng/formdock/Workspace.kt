@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 
 object AppConfig {
     const val PRODUCT = "com.qunsheng.formdock.pro_unlock"
-    const val PRIVACY = "https://upgeo.ai/privacy/"
+    const val PRIVACY = "https://bigpump.cc/privacy/"
 }
 
 enum class Screen { DOCK, EDIT, VERIFY, VAULT, SIGN, SETTINGS, PRO, SHARE, LICENSE, BACKUP }
