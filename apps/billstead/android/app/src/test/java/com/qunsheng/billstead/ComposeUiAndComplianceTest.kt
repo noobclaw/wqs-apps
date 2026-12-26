@@ -52,7 +52,7 @@ class ComposeUiAndComplianceTest {
             label = next
         }
         compose.onNodeWithText("Datenschutzrichtlinie").assertIsDisplayed()
-        assertEquals("https://upgeo.ai/privacy/",AppConfig.PRIVACY_POLICY_URL)
+        assertEquals("https://bigpump.cc/privacy/",AppConfig.PRIVACY_POLICY_URL)
     }
 
     @Test fun TC_IAP_01_fourthExportShowsPaywallFirst() {
