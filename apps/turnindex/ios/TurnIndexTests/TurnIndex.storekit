@@ -1,0 +1,16 @@
+{
+  "identifier": "2970A201-BDFA-46B2-BE41-98785AADE370",
+  "nonRenewingSubscriptions": [],
+  "products": [{
+    "displayPrice":"19.99",
+    "familyShareable":false,
+    "internalID":"7000000001",
+    "localizations":[{"description":"Unlimited local audio indexing.","displayName":"TurnIndex Pro","locale":"en_US"}],
+    "productID":"com.qunsheng.turnindex.pro_unlock",
+    "referenceName":"TurnIndex Pro",
+    "type":"NonConsumable"
+  }],
+  "settings":{"_locale":"en_US","_storefront":"USA","_failTransactionsEnabled":false},
+  "subscriptionGroups":[],
+  "version":{"major":3,"minor":0}
+}
