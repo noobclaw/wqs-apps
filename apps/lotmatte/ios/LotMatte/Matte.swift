@@ -2,9 +2,8 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
-#if os(iOS)
 import Vision
-#endif
+import CoreVideo
 
 struct Stroke: Codable, Equatable {
     var keep: Bool
@@ -24,11 +23,21 @@ struct Format: Codable, Equatable {
     var kind = 0 // RGBA, white PNG, white JPEG
     var prefix = "sku"
 
-    func size(_ w: Int, _ h: Int) -> (Int, Int) {
+    static let exportLimit = 4096
+    static func fit(_ w: Int, _ h: Int, limit: Int = exportLimit) -> (Int,Int) {
+        let edge = max(w,h)
+        guard edge > limit else { return (w,h) }
+        return (max(1,(w*limit+edge/2)/edge), max(1,(h*limit+edge/2)/edge))
+    }
+
+    func size(_ width: Int, _ height: Int) -> (Int, Int) {
+        let (w,h) = Self.fit(width,height)
         let s = max(w, h)
         switch ratio {
         case 0: return (s, s)
-        case 1: return ((s + 4) / 5 * 4, (s + 4) / 5 * 5)
+        case 1:
+            let unit = min((s+4)/5,Self.exportLimit/5)
+            return (unit*4, unit*5)
         default: return (w, h)
         }
     }
@@ -46,23 +55,34 @@ struct Plate {
     var pixels: [UInt8]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    static func read(_ file: URL, limit: Int = 65535) throws -> CGImage {
-        guard let src = CGImageSourceCreateWithURL(file as CFURL, nil),
+    static func dimensions(_ file: URL) throws -> (Int, Int) {
+        guard let src = CGImageSourceCreateWithURL(file as CFURL,nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0, w <= 65535, h <= 65535 else { throw StudioError.image }
+        return (props[kCGImagePropertyOrientation] as? Int ?? 1) >= 5 ? (h,w) : (w,h)
+    }
+
+    static func read(_ file: URL, limit: Int = Format.exportLimit) throws -> CGImage {
+        guard let src = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache:false] as CFDictionary),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString:Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int,
               let h = props[kCGImagePropertyPixelHeight] as? Int,
               w > 0, h > 0, w <= 65535, h <= 65535,
-              limit < 4096 || w*h <= 52000000,
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: min(limit,max(w,h))
+                kCGImageSourceThumbnailMaxPixelSize: min(limit,Format.exportLimit,max(w,h))
               ] as CFDictionary) else { throw StudioError.image }
         return cg
     }
 
-    init(_ image: CGImage) throws {
-        let w = image.width, h = image.height
+    init(_ image: CGImage, orientation: Int = 1) throws {
+        let rotated = (5...8).contains(orientation)
+        let w = rotated ? image.height : image.width
+        let h = rotated ? image.width : image.height
         self.w = w
         self.h = h
         pixels = [UInt8](repeating: 0, count: w*h*4)
@@ -70,7 +90,14 @@ struct Plate {
             guard let c = CGContext(data: ptr.baseAddress, width: w, height: h, bitsPerComponent: 8,
                                     bytesPerRow: w*4, space: Self.rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { throw StudioError.image }
-            c.draw(image, in: CGRect(x: 0,y: 0,width: w,height: h))
+            // The native subsampling API returns sensor orientation. Transform
+            // while copying into the plate so rotation needs no extra bitmap.
+            let sx = [2,3,5,8].contains(orientation) ? -1.0 : 1.0
+            let sy = [3,4,5,6].contains(orientation) ? -1.0 : 1.0
+            c.translateBy(x:sx < 0 ? CGFloat(w) : 0,y:sy < 0 ? CGFloat(h) : 0)
+            c.scaleBy(x:sx,y:sy)
+            if rotated { c.concatenate(CGAffineTransform(a:0,b:1,c:1,d:0,tx:0,ty:0)) }
+            c.draw(image, in: CGRect(x:0,y:0,width:image.width,height:image.height))
         }
         // A previously cut PNG already has an alpha channel. Undo the decoder's
         // premultiplication before processing its RGB in straight colour space.
@@ -83,77 +110,230 @@ struct Plate {
         }
     }
 
+    static func extractMask(from buffer: CVPixelBuffer) -> [UInt8]? {
+        let type = CVPixelBufferGetPixelFormatType(buffer)
+        guard type == kCVPixelFormatType_OneComponent32Float || type == kCVPixelFormatType_OneComponent8,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        var data = [UInt8]()
+        data.reserveCapacity(width * height)
+        for y in 0..<height {
+            let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(buffer))
+            if type == kCVPixelFormatType_OneComponent32Float {
+                let values = row.assumingMemoryBound(to: Float.self)
+                for x in 0..<width {
+                    let v = values[x]
+                    data.append(v.isFinite ? UInt8(clamping: Int((min(1, max(0, v)) * 255).rounded())) : 0)
+                }
+            } else {
+                data.append(contentsOf: UnsafeBufferPointer(start: row.assumingMemoryBound(to: UInt8.self), count: width))
+            }
+        }
+        return data
+    }
+
     static func mask(_ image: CGImage) -> [UInt8]? {
-        #if os(iOS) && !targetEnvironment(simulator)
+        try? requestMask(image)
+    }
+
+    static func requestMask(_ image: CGImage) throws -> [UInt8]? {
+        #if !targetEnvironment(simulator)
+        guard #available(macOS 14, *) else { return nil }
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         let req = VNGenerateForegroundInstanceMaskRequest()
-        do {
-            try handler.perform([req])
-            guard let obs = req.results?.first, !obs.allInstances.isEmpty else { return nil }
-            let buffer = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
-            guard CVPixelBufferGetWidth(buffer) == image.width, CVPixelBufferGetHeight(buffer) == image.height,
-                  CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8,
-                  CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
-            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-            guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
-            var data = [UInt8]()
-            data.reserveCapacity(image.width * image.height)
-            for y in 0..<image.height {
-                let row = base.advanced(by: y*CVPixelBufferGetBytesPerRow(buffer)).assumingMemoryBound(to: UInt8.self)
-                data.append(contentsOf: UnsafeBufferPointer(start: row, count: image.width))
-            }
-            return data.contains(where: { $0 > 128 }) ? data : nil
-        } catch { return nil }
+        try handler.perform([req])
+        guard let obs = req.results?.first, !obs.allInstances.isEmpty else { return nil }
+        let buffer = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
+        guard CVPixelBufferGetWidth(buffer) == image.width, CVPixelBufferGetHeight(buffer) == image.height,
+              let data = extractMask(from: buffer), data.contains(where: { $0 > 128 }) else { return nil }
+        return data
         #else
         return nil
         #endif
     }
 
-    // Robust per-channel perimeter median and a noise-adaptive connected flood.
+    private struct RGB {
+        let r: UInt8, g: UInt8, b: UInt8
+
+        func distance(_ other: RGB) -> Int {
+            max(abs(Int(r)-Int(other.r)), max(abs(Int(g)-Int(other.g)), abs(Int(b)-Int(other.b))))
+        }
+        func cost(_ model: [RGB]) -> Int {
+            var best = 255, index = 0
+            while index < model.count && best > 0 {
+                best = min(best, distance(model[index]))
+                index += 1
+            }
+            return best
+        }
+        // Farthest-first initialization followed by two Lloyd updates.
+        static func clusters(_ samples: [RGB]) -> [RGB] {
+            guard let first = samples.first else { return [] }
+            var centers = [first]
+            while centers.count < 6 {
+                var far = first, gap = 5
+                for c in samples {
+                    let d = c.cost(centers)
+                    if d > gap { far = c; gap = d }
+                }
+                if gap == 5 { break }
+                centers.append(far)
+            }
+            for _ in 0..<2 {
+                var sum = Array(repeating: (r:0,g:0,b:0), count:centers.count)
+                var n = Array(repeating: 0, count:centers.count)
+                for c in samples {
+                    var best = 0, gap = 256
+                    for k in centers.indices {
+                        let d = c.distance(centers[k])
+                        if d < gap { gap = d; best = k }
+                    }
+                    sum[best].r += Int(c.r)
+                    sum[best].g += Int(c.g)
+                    sum[best].b += Int(c.b)
+                    n[best] += 1
+                }
+                for k in centers.indices where n[k] > 0 {
+                    centers[k] = RGB(r:UInt8(sum[k].r/n[k]),g:UInt8(sum[k].g/n[k]),b:UInt8(sum[k].b/n[k]))
+                }
+            }
+            return centers
+        }
+    }
+
     func segment() -> [UInt8] {
-        let count = w*h
-        var border = [Int]()
-        for x in 0..<w { border += [x, (h-1)*w+x] }
-        for y in 0..<h { border += [y*w, y*w+w-1] }
-        if border.filter({pixels[4*$0+3] == 0}).count > border.count/2 {
-            return (0..<count).map { pixels[4*$0+3] }
+        // Bound model fitting and graph storage independently of export resolution.
+        let (cols,rows) = Format.fit(w,h,limit:512)
+        let count = cols*rows
+        func color(_ i: Int) -> RGB { RGB(r:pixels[i*4],g:pixels[i*4+1],b:pixels[i*4+2]) }
+        var grid = [RGB](), ring = [Int](), border = [Int]()
+        grid.reserveCapacity(count)
+        var clear = 0
+        let band = max(1,min(cols,rows)/32)
+        for y in 0..<rows {
+            for x in 0..<cols {
+                let i = y*cols+x
+                let p = (2*y+1)*h/(2*rows)*w + (2*x+1)*w/(2*cols)
+                grid.append(color(p))
+                let edge = min(x,y,cols-1-x,rows-1-y)
+                if edge < band { ring.append(i) }
+                if edge == 0 {
+                    border.append(i)
+                    if pixels[4*p+3] == 0 { clear += 1 }
+                }
+            }
         }
-        let bg = (0..<3).map { c in Int(border.map { pixels[4*$0+c] }.sorted()[border.count/2]) }
-        var d = [UInt8](repeating: 0, count: count)
-        for i in 0..<count {
-            let r = abs(Int(pixels[4*i]) - bg[0])
-            let g = abs(Int(pixels[4*i+1]) - bg[1])
-            let b = abs(Int(pixels[4*i+2]) - bg[2])
-            d[i] = UInt8(max(r,g,b))
+        if clear > border.count/2 { return (0..<w*h).map { pixels[4*$0+3] } }
+
+        // Estimate sensor noise from the 90th percentile of adjacent ring differences.
+        var histogram = [Int](repeating:0,count:256)
+        for i in ring {
+            if i%cols > 0 { histogram[grid[i].distance(grid[i-1])] += 1 }
+            if i >= cols { histogram[grid[i].distance(grid[i-cols])] += 1 }
         }
-        let noise = Int(border.map { d[$0] }.sorted()[border.count*9/10])
-        let low = min(42, max(8, noise+5)), high = low+18
-        var a = [UInt8](repeating: 255, count: count)
+        var remaining = histogram.reduce(0,+)*9/10
+        var noise = 0
+        while noise < 255 && remaining >= histogram[noise] {
+            remaining -= histogram[noise]
+            noise += 1
+        }
+        let tolerance = min(20,max(4,noise+2))
+
+        let backdrop = stride(from:0,to:ring.count,by:(ring.count+2047)/2048).map { grid[ring[$0]] }
+        let borderModel = RGB.clusters(backdrop)
+        // Cover long lighting gradients with extra border colours. Never add
+        // flood pixels to these anchors, so small steps cannot accumulate drift.
+        let drift = min(10,tolerance+2)
+        var anchors = borderModel
+        for c in backdrop {
+            if anchors.count >= 32 { break }
+            if c.cost(anchors) > drift { anchors.append(c) }
+        }
+
+        // The initial flood seeds the models. The final flood fills enclosed holes.
         var queue = [Int32]()
-        func visit(_ i: Int) {
-            let delta = Int(d[i])
-            if a[i] == 255 && delta < high {
-                a[i] = UInt8(max(0, (delta-low)*255/18))
-                queue.append(Int32(i))
+        queue.reserveCapacity(count)
+        func exterior(_ labels: [Bool]?) -> [Bool] {
+            queue.removeAll(keepingCapacity:true)
+            var seen = Array(repeating:false,count:count)
+            for i in border { seen[i] = true; queue.append(Int32(i)) }
+            var cursor = 0
+            while cursor < queue.count {
+                let i = Int(queue[cursor])
+                cursor += 1
+                func visit(_ j: Int) {
+                    if seen[j] { return }
+                    if let labels {
+                        if labels[j] { return }
+                    } else if grid[i].distance(grid[j]) > tolerance || grid[j].cost(anchors) > drift { return }
+                    seen[j] = true
+                    queue.append(Int32(j))
+                }
+                if i%cols > 0 { visit(i-1) }
+                if i%cols+1 < cols { visit(i+1) }
+                if i >= cols { visit(i-cols) }
+                if i+cols < count { visit(i+cols) }
+            }
+            return seen
+        }
+        let smooth = exterior(nil)
+        var labels = Array(repeating:false,count:count)
+        var central = [RGB]()
+        let centerStride = (count+8191)/8192
+        for i in 0..<count where !smooth[i] {
+            let x = i%cols, y = i/cols
+            let center = abs(2*x-cols) <= cols/2 && abs(2*y-rows) <= rows/2
+            labels[i] = center || grid[i].cost(borderModel) > tolerance
+            if center && i%centerStride == 0 { central.append(grid[i]) }
+        }
+        // Alternately refit colour models and minimize local label energy
+        // (data term, center prior and contrast-sensitive Potts neighbours).
+        for pass in 0..<3 {
+            var inside = central, outside = backdrop
+            for i in stride(from:0,to:count,by:max(1,count/4093)) {
+                if labels[i] { inside.append(grid[i]) } else { outside.append(grid[i]) }
+            }
+            let fg = RGB.clusters(inside)
+            let bg = RGB.clusters(outside)
+            for step in 0..<count {
+                let i = pass == 1 ? count-1-step : step
+                let x = i%cols, y = i/cols
+                if x == 0 || x == cols-1 || y == 0 || y == rows-1 { continue }
+                let seedPenalty = smooth[i] ? tolerance : 0
+                let prior = 4 - 9*max(abs(2*x-cols)*100/cols,abs(2*y-rows)*100/rows)/100 - seedPenalty
+                let c = grid[i]
+                func vote(_ j: Int) -> Int {
+                    let weight = 48/(6+c.distance(grid[j]))
+                    return labels[j] ? weight : -weight
+                }
+                let support = vote(i-1)+vote(i+1)+vote(i-cols)+vote(i+cols)
+                labels[i] = c.cost(bg) - min(24,c.cost(fg)) + prior + support > 0
             }
         }
-        for i in border { visit(i) }
-        var cursor = 0
-        while cursor < queue.count {
-            let i = Int(queue[cursor])
-            cursor += 1
-            if cursor >= 65536 && cursor*2 >= queue.count {
-                queue.removeFirst(cursor)
-                cursor = 0
+        let outside = exterior(labels)
+        // Snap coarse boundaries back to source RGB edges.
+        var mask = [UInt8](repeating:0,count:w*h)
+        for y in 0..<h {
+            let gy = y*rows/h
+            let ny = min(rows-1,max(0,gy + (2*(y*rows%h) < h ? -1:1)))
+            for x in 0..<w {
+                let i = y*w+x
+                if pixels[4*i+3] == 0 { continue }
+                let gx = x*cols/w
+                var best = gy*cols+gx
+                if cols != w || rows != h {
+                    let nx = min(cols-1,max(0,gx + (2*(x*cols%w) < w ? -1:1)))
+                    if outside[best] != outside[gy*cols+nx] || outside[best] != outside[ny*cols+gx] || outside[best] != outside[ny*cols+nx] {
+                        let c = color(i)
+                        for j in [gy*cols+nx,ny*cols+gx,ny*cols+nx] where c.distance(grid[j]) < c.distance(grid[best]) { best = j }
+                    }
+                }
+                if !outside[best] { mask[i] = 255 }
             }
-            if i%w > 0 { visit(i-1) }
-            if i%w < w-1 { visit(i+1) }
-            if i >= w { visit(i-w) }
-            if i+w < count { visit(i+w) }
         }
-        // Background seen through a handle is disconnected from the perimeter.
-        for i in 0..<count where d[i] <= low || pixels[4*i+3] == 0 { a[i] = 0 }
-        return a
+        return mask
     }
 
     func paint(_ a: inout [UInt8], stroke: Stroke) {
@@ -233,7 +413,7 @@ struct Plate {
         return (CGRect(x:left,y:top,width:right-left+1,height:bottom-top+1), Double(sum)/Double(w*h*255))
     }
 
-    private static func straightImage(_ data: Data, width w: Int, height h: Int) throws -> CGImage {
+    private static func straightImage(_ data: NSData, width w: Int, height h: Int) throws -> CGImage {
         guard let provider = CGDataProvider(data: data as CFData),
               let cg = CGImage(width: w,height: h,bitsPerComponent: 8,bitsPerPixel: 32,bytesPerRow: 4*w,space: Self.rgb,
                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),provider: provider,
@@ -243,35 +423,48 @@ struct Plate {
 
     // Accumulate alpha-weighted bilinear samples at full precision. Rounding
     // premultiplied channels to bytes before division loses colour at low alpha.
-    private func transparentFrame(width: Int, height: Int, box: CGRect, scale: Double) throws -> CGImage {
+    private func frame(width: Int, height: Int, box: CGRect, scale: Double, white: Bool) throws -> CGImage {
         let dx = (Double(width) - Double(box.width)*scale)/2
         let dy = (Double(height) - Double(box.height)*scale)/2
-        var data = Data(count:width*height*4)
-        data.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
-            for y in 0..<height {
-                let sy = (Double(y)+0.5-dy)/scale-0.5+Double(box.minY)
-                if sy <= Double(box.minY)-1 || sy >= Double(box.maxY) { continue }
-                let iy = Int(sy.rounded(.down))
-                let fy = Int(((sy-Double(iy))*128).rounded())
-                for x in 0..<width {
-                    let sx = (Double(x)+0.5-dx)/scale-0.5+Double(box.minX)
-                    let ix = Int(sx.rounded(.down))
-                    let fx = Int(((sx-Double(ix))*128).rounded())
-                    var alpha = 0, red = 0, green = 0, blue = 0
-                    for j in 0...1 {
-                        for i in 0...1 {
-                            guard (0..<w).contains(ix+i), (0..<h).contains(iy+j) else { continue }
-                            let p = ((iy+j)*w+ix+i)*4
-                            let weight = Int(pixels[p+3]) * (i == 0 ? 128-fx : fx) * (j == 0 ? 128-fy : fy)
-                            alpha += weight
-                            red += Int(pixels[p])*weight
-                            green += Int(pixels[p+1])*weight
-                            blue += Int(pixels[p+2])*weight
-                        }
+        // Unmap each large canvas as soon as ImageIO releases the provider,
+        // without leaving a batch of 64 MiB blocks in the allocator cache.
+        let bytes = width*height*4
+        guard let raw = mmap(nil,bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0),
+              raw != MAP_FAILED else { throw StudioError.image }
+        let data = NSData(bytesNoCopy:raw,length:bytes,deallocator:{ p,n in munmap(p,n) })
+        let out = raw.assumingMemoryBound(to:UInt8.self)
+        if white { memset(out,255,data.length) }
+        for y in 0..<height {
+            let sy = (Double(y)+0.5-dy)/scale-0.5+Double(box.minY)
+            if sy <= Double(box.minY)-1 || sy >= Double(box.maxY) { continue }
+            let iy = Int(sy.rounded(.down))
+            let fy = Int(((sy-Double(iy))*128).rounded())
+            for x in 0..<width {
+                let sx = (Double(x)+0.5-dx)/scale-0.5+Double(box.minX)
+                let ix = Int(sx.rounded(.down))
+                let fx = Int(((sx-Double(ix))*128).rounded())
+                var alpha = 0, red = 0, green = 0, blue = 0
+                for j in 0...1 {
+                    for i in 0...1 {
+                        guard (0..<w).contains(ix+i), (0..<h).contains(iy+j) else { continue }
+                        let p = ((iy+j)*w+ix+i)*4
+                        let weight = Int(pixels[p+3]) * (i == 0 ? 128-fx : fx) * (j == 0 ? 128-fy : fy)
+                        alpha += weight
+                        red += Int(pixels[p])*weight
+                        green += Int(pixels[p+1])*weight
+                        blue += Int(pixels[p+2])*weight
                     }
-                    let a = (alpha+8192)/16384
-                    if a == 0 { continue }
-                    let p = (y*width+x)*4
+                }
+                let a = (alpha+8192)/16384
+                if a == 0 { continue }
+                let p = (y*width+x)*4
+                if white {
+                    let matte = 255*(255*16384-alpha)
+                    let divisor = 255*16384
+                    out[p] = UInt8((red+matte+divisor/2)/divisor)
+                    out[p+1] = UInt8((green+matte+divisor/2)/divisor)
+                    out[p+2] = UInt8((blue+matte+divisor/2)/divisor)
+                } else {
                     out[p] = UInt8((red+alpha/2)/alpha)
                     out[p+1] = UInt8((green+alpha/2)/alpha)
                     out[p+2] = UInt8((blue+alpha/2)/alpha)
@@ -284,36 +477,82 @@ struct Plate {
 
     static func render(_ src: CGImage, recipe: Recipe, format: Format?, vision: Bool = true) throws -> (CGImage,Double) {
         var plate = try Plate(src)
-        let (box,coverage) = plate.cut(recipe, base: vision ? mask(src) : nil)
-        guard let f = format else {
-            return (try straightImage(Data(plate.pixels),width:plate.w,height:plate.h),coverage)
+        return try plate.finish(recipe,format:format,base:vision ? mask(src) : nil)
+    }
+
+    private static func exportPlate(_ file: URL, width: Int, height: Int) throws -> Plate {
+        // Use native decoder sampling when possible. A 4096px thumbnail of
+        // an 8064px JPEG can otherwise force a full-resolution decode.
+        let areaLimit = 5_400_000
+        let edge = max(width,height)
+        let area = width*height
+        let scale = min(1,sqrt(Double(areaLimit)/Double(area)))
+        let limit = min(Format.exportLimit,Int(Double(edge)*scale))
+        if edge > Format.exportLimit,
+           let factor = [2,4,8].first(where: { edge <= limit*$0 }),
+           area/(factor*factor) >= areaLimit/2,
+           let source = CGImageSourceCreateWithURL(file as CFURL,nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+           let image = CGImageSourceCreateImageAtIndex(source,0,[
+               kCGImageSourceShouldCache:false, kCGImageSourceSubsampleFactor:factor
+           ] as CFDictionary),
+           max(image.width,image.height) <= limit {
+            return try Plate(image,orientation:props[kCGImagePropertyOrientation] as? Int ?? 1)
         }
-        let (w,h) = f.size(src.width,src.height)
-        guard !box.isEmpty, w*h <= 52000000 else { throw StudioError.image }
-        let scale = min(CGFloat(w)/box.width,CGFloat(h)/box.height)*CGFloat(f.fill)/100
-        let framedCoverage = coverage*Double(scale*scale)*Double(src.width*src.height)/Double(w*h)
-        if f.kind == 0 {
-            return (try plate.transparentFrame(width:w,height:h,box:box,scale:Double(scale)),framedCoverage)
+        return try Plate(read(file,limit:limit))
+    }
+
+    // Release the Vision request and decoder before allocating the framed image.
+    static func export(_ file: URL, recipe: Recipe, format: Format, vision: Bool) throws -> CGImage {
+        let neural: ([UInt8],Int,Int)? = try autoreleasepool {
+            guard vision else { return nil }
+            let small = try read(file,limit:900)
+            guard let a = mask(small) else { return nil }
+            return (a,small.width,small.height)
         }
-        let image = try straightImage(Data(plate.pixels),width:plate.w,height:plate.h)
-        plate.pixels.removeAll(keepingCapacity:false)
-        guard let crop = image.cropping(to: box),
-              let c = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:4*w,space:rgb,
-                                bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { throw StudioError.image }
-        c.setFillColor(gray: 1,alpha: 1)
-        c.fill(CGRect(x:0,y:0,width:w,height:h))
-        let sw = box.width*scale, sh = box.height*scale
-        c.interpolationQuality = .high
-        c.draw(crop,in:CGRect(x:(CGFloat(w)-sw)/2,y:(CGFloat(h)-sh)/2,width:sw,height:sh))
-        guard let output = c.makeImage() else { throw StudioError.image }
-        return (output,framedCoverage)
+        let (originalW,originalH) = try dimensions(file)
+        var plate = try autoreleasepool { try exportPlate(file,width:originalW,height:originalH) }
+        let w = plate.w, h = plate.h
+        let box = plate.cut(recipe,base:neural.map { mask,width,height in
+            if width == w && height == h { return mask }
+            var output = [UInt8](repeating:0,count:w*h)
+            for y in 0..<h {
+                let sy = max(0,(2*y+1)*height*128/h-128)
+                let top = min(height-1,sy>>8), bottom = min(height-1,top+1)
+                let fy = sy & 255
+                for x in 0..<w {
+                    let sx = max(0,(2*x+1)*width*128/w-128)
+                    let left = min(width-1,sx>>8), right = min(width-1,left+1)
+                    let fx = sx & 255
+                    let a = Int(mask[top*width+left])*(256-fx) + Int(mask[top*width+right])*fx
+                    let b = Int(mask[bottom*width+left])*(256-fx) + Int(mask[bottom*width+right])*fx
+                    output[y*w+x] = UInt8((a*(256-fy)+b*fy+32768)>>16)
+                }
+            }
+            return output
+        }).0
+        return try plate.framed(format,box:box,coverage:0,size:format.size(originalW,originalH)).0
+    }
+
+    private mutating func finish(_ recipe: Recipe, format: Format?, base: [UInt8]?) throws -> (CGImage,Double) {
+        let (box,coverage) = cut(recipe,base:base)
+        guard let format else {
+            return (try Self.straightImage(Data(pixels) as NSData,width:w,height:h),coverage)
+        }
+        return try framed(format,box:box,coverage:coverage,size:format.size(w,h))
+    }
+
+    private func framed(_ format: Format, box: CGRect, coverage: Double, size: (Int,Int)) throws -> (CGImage,Double) {
+        guard !box.isEmpty else { throw StudioError.image }
+        let (width,height) = size
+        let scale = min(CGFloat(width)/box.width,CGFloat(height)/box.height)*CGFloat(format.fill)/100
+        let framedCoverage = coverage*Double(scale*scale)*Double(w*h)/Double(width*height)
+        return (try frame(width:width,height:height,box:box,scale:scale,white:format.kind != 0),framedCoverage)
     }
 
     static func save(_ image: CGImage, to file: URL, jpeg: Bool = false) throws {
-        let data = NSMutableData()
-        guard let dst = CGImageDestinationCreateWithData(data, (jpeg ? UTType.jpeg : UTType.png).identifier as CFString,1,nil) else { throw StudioError.image }
+        guard let dst = CGImageDestinationCreateWithURL(file as CFURL, (jpeg ? UTType.jpeg : UTType.png).identifier as CFString,1,nil) else { throw StudioError.image }
         CGImageDestinationAddImage(dst,image,[kCGImageDestinationLossyCompressionQuality:0.98] as CFDictionary)
         guard CGImageDestinationFinalize(dst) else { throw StudioError.image }
-        try (data as Data).write(to:file,options:.atomic)
     }
 }

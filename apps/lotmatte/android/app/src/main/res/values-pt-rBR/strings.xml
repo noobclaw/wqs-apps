@@ -52,4 +52,9 @@
     <string name="review_request">Avaliar LotMatte?</string>
     <string name="saved">Salvo</string>
     <string name="back">Voltar</string>
+    <string name="photos_denied">Permita que o LotMatte adicione fotos nos Ajustes e tente salvar novamente.</string>
+    <string name="open_settings">Abrir Ajustes</string>
+    <string name="restored">Compras restauradas.</string>
+    <string name="nothing_to_restore">Nenhuma compra anterior encontrada.</string>
+    <string name="retry_price">Preço indisponível. Tentar novamente</string>
 </resources>

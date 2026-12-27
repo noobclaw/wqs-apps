@@ -51,3 +51,8 @@
 "review_request" = "¿Valorar LotMatte?";
 "saved" = "Guardado";
 "back" = "Atrás";
+"photos_denied" = "Permite que LotMatte añada fotos en Ajustes y vuelve a guardar.";
+"open_settings" = "Abrir Ajustes";
+"restored" = "Compras restauradas.";
+"nothing_to_restore" = "No se encontraron compras anteriores.";
+"retry_price" = "Precio no disponible. Reintentar";

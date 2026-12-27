@@ -51,3 +51,8 @@
 "review_request" = "願意為 LotMatte 評分嗎？";
 "saved" = "已儲存";
 "back" = "返回";
+"photos_denied" = "請在設定中允許 LotMatte 加入照片，然後再試一次。";
+"open_settings" = "開啟設定";
+"restored" = "已恢復購買。";
+"nothing_to_restore" = "找不到過去的購買紀錄。";
+"retry_price" = "無法取得價格，請重試";

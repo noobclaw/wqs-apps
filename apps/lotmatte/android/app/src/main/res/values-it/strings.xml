@@ -52,4 +52,9 @@
     <string name="review_request">Vuoi valutare LotMatte?</string>
     <string name="saved">Salvato</string>
     <string name="back">Indietro</string>
+    <string name="photos_denied">Consenti a LotMatte di aggiungere foto nelle Impostazioni, poi riprova a salvare.</string>
+    <string name="open_settings">Apri Impostazioni</string>
+    <string name="restored">Acquisti ripristinati.</string>
+    <string name="nothing_to_restore">Nessun acquisto precedente trovato.</string>
+    <string name="retry_price">Prezzo non disponibile. Riprova</string>
 </resources>

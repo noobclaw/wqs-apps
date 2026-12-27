@@ -31,50 +31,88 @@ class Workbench(app: Application) : AndroidViewModel(app) {
     val ready get() = state.items.filter { it.stage == Stage.READY }
     val billing = BillingManager(app) { error = it }
 
+    private var pendingWrite: Job? = null
+
     init {
         work {
-            val saved = disk.load() ?: Session(items=disk.samples(app))
-            val restored = saved.items.map {
-                if (it.stage == Stage.READY && !disk.file(it.id+".png").exists()) it.copy(stage=Stage.WAITING) else it
+            val saved = withContext(Dispatchers.IO) {
+                val prior = disk.load() ?: Session(items=disk.samples(app))
+                val restored = prior.items.map {
+                    if (it.stage == Stage.READY && (maxOf(it.width,it.height) > Format.EXPORT_LIMIT ||
+                        !disk.file(it.id+".png").exists())) it.copy(stage=Stage.WAITING) else it
+                }
+                prior.copy(items=restored,language=prior.language.takeIf { it in tags } ?: "en")
             }
-            selected = restored.firstOrNull()?.id.orEmpty()
-            runQueue(saved.copy(items=restored))
+            selected = saved.items.firstOrNull()?.id.orEmpty()
+            runQueue(saved)
         }
     }
 
-    private fun work(body: () -> Unit) {
+    private fun work(body: suspend () -> Unit) {
         if (busy) return
         busy = true
         progress = 0
-        viewModelScope.launch {
-            try { withContext(Dispatchers.IO) { body() } }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = R.string.error_message }
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            try {
+                pendingWrite?.cancelAndJoin()
+                body()
+            } catch (e: CancellationException) { throw e }
+              catch (_: OutOfMemoryError) { error = R.string.error_message }
+              catch (_: Exception) { error = R.string.error_message }
             finally { busy = false }
         }
     }
-    private fun runQueue(next: Session) {
-        update(next)
-        state = disk.run(next) { current ->
-            state = current
-            progress = current.items.count { it.stage != Stage.WAITING }
-        }
-    }
-    fun update(next: Session) {
-        disk.persist(next)
+
+    private suspend fun persist(next: Session) {
+        withContext(Dispatchers.IO) { disk.persist(next) }
         state = next
     }
+
+    private suspend fun runQueue(next: Session) {
+        persist(next)
+        state = withContext(Dispatchers.IO) {
+            disk.run(next) { current ->
+                launch(Dispatchers.Main) {
+                    state = current
+                    progress = current.items.count { it.stage != Stage.WAITING }
+                }
+            }
+        }
+    }
+
+    fun update(next: Session, debounce: Boolean = false) {
+        if (busy) return
+        state = next
+        val previous = pendingWrite
+        previous?.cancel()
+        pendingWrite = viewModelScope.launch(Dispatchers.Main.immediate) {
+            try {
+                if (debounce) delay(300)
+                previous?.join()
+                withContext(Dispatchers.IO) { disk.persist(next) }
+            } catch (e: CancellationException) { throw e }
+              catch (_: Exception) { error = R.string.error_message }
+        }
+    }
+
+    private fun deleteFiles(id: String) {
+        listOf("",".png","-thumb.png").forEach { disk.file(id+it).delete() }
+    }
+
     fun importPhotos(uris: List<Uri>) = work {
         var first = true
         for (uri in uris) {
             try {
-                val added = disk.add(getApplication(),uri)
+                val added = withContext(Dispatchers.IO) { disk.add(getApplication(),uri) }
+                val samples = state.items.filter { it.sample }
+                persist(state.copy(items=state.items.filterNot { it.sample }+added))
                 if (first) {
                     selected = added.id
                     first = false
+                    withContext(Dispatchers.IO) { samples.forEach { deleteFiles(it.id) } }
                 }
-                update(state.copy(items=state.items.filterNot { it.sample }+added))
-            } catch (_: Exception) { error = R.string.error_message }
+            } catch (e: CancellationException) { throw e }
+              catch (_: Exception) { error = R.string.error_message }
         }
         runQueue(state)
     }
@@ -97,10 +135,12 @@ class Workbench(app: Application) : AndroidViewModel(app) {
     }
     fun remove() {
         val id = selected
-        update(state.copy(items=state.items.filter { it.id != id }))
-        selected = state.items.firstOrNull()?.id.orEmpty()
-        listOf("",".png","-thumb.png").forEach { disk.file(id+it).delete() }
-        page = Page.HOME
+        work {
+            persist(state.copy(items=state.items.filter { it.id != id }))
+            selected = state.items.firstOrNull()?.id.orEmpty()
+            withContext(Dispatchers.IO) { deleteFiles(id) }
+            page = Page.HOME
+        }
     }
     fun allowed(mode: Delivery): Boolean {
         val ids = ready.filter { mode != Delivery.ONE || it.id == selected }.map { it.id }
@@ -116,23 +156,30 @@ class Workbench(app: Application) : AndroidViewModel(app) {
         if (!allowed(mode)) return
         val app = getApplication<Application>()
         work {
-            val (final,zip) = disk.deliver(state,selected,mode,out,{ file ->
-                if (folder == null) savePhoto(app,file)
-                else {
-                    val parent = DocumentsContract.buildDocumentUriUsingTree(folder,DocumentsContract.getTreeDocumentId(folder))
-                    val type = if (file.extension=="png") "image/png" else "image/jpeg"
-                    val dest = requireNotNull(DocumentsContract.createDocument(app.contentResolver,parent,type,file.name))
-                    requireNotNull(app.contentResolver.openOutputStream(dest)).use { output ->
-                        file.inputStream().use { it.copyTo(output) }
+            val start = state
+            val selection = selected
+            val (final,zip,failed) = withContext(Dispatchers.IO) {
+                disk.persist(start)
+                disk.deliver(start,selection,mode,out,{ file ->
+                    if (folder == null) savePhoto(app,file)
+                    else {
+                        val parent = DocumentsContract.buildDocumentUriUsingTree(folder,DocumentsContract.getTreeDocumentId(folder))
+                        val type = if (file.extension=="png") "image/png" else "image/jpeg"
+                        val dest = requireNotNull(DocumentsContract.createDocument(app.contentResolver,parent,type,file.name))
+                        requireNotNull(app.contentResolver.openOutputStream(dest)).use { output ->
+                            file.inputStream().use { it.copyTo(output) }
+                        }
                     }
+                }) { next,k ->
+                    launch(Dispatchers.Main) { state = next; progress = k }
                 }
-            }) { next,k -> state = next; progress = k }
+            }
             state = final
             page = Page.HOME
-            if (final.items.any { it.stage == Stage.FAILED }) error = R.string.error_message
+            if (failed) error = R.string.error_message
             share = zip
             if (zip == null && error == 0) error = R.string.saved
-            if (mode != Delivery.ONE && final.batchDone) review = true
+            if (!failed && mode != Delivery.ONE && progress > 1) review = true
         }
     }
     fun back() { page = if (page == Page.PAYWALL) prior else Page.HOME }

@@ -52,4 +52,9 @@
     <string name="review_request">愿意为 LotMatte 评分吗？</string>
     <string name="saved">已保存</string>
     <string name="back">返回</string>
+    <string name="photos_denied">请在设置中允许 LotMatte 添加照片，然后重新保存。</string>
+    <string name="open_settings">打开设置</string>
+    <string name="restored">已恢复购买。</string>
+    <string name="nothing_to_restore">未找到之前的购买记录。</string>
+    <string name="retry_price">无法获取价格，点击重试</string>
 </resources>

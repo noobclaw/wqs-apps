@@ -13,6 +13,7 @@ let nativeNames = ["English","繁體中文","简体中文","日本語","한국�
     @Published var product: Product?
     @Published var message: String?
     @Published var busy = false
+    @Published private(set) var loading = false
     private var observer: Task<Void,Never>?
 
     func start() async {
@@ -26,6 +27,12 @@ let nativeNames = ["English","繁體中文","简体中文","日本語","한국�
             }
         }
         await refresh()
+        await reload()
+    }
+    func reload() async {
+        guard product == nil, !loading else { return }
+        loading = true
+        defer { loading = false }
         product = try? await Product.products(for:[productID]).first
     }
     func refresh() async {
@@ -43,11 +50,11 @@ let nativeNames = ["English","繁體中文","简体中文","日本語","한국�
             if restore {
                 try await AppStore.sync()
                 await refresh()
-                if !pro { message = "error_message" }
+                message = pro ? "restored" : "nothing_to_restore"
                 return
             }
             if product == nil { product = try await Product.products(for:[productID]).first }
-            guard let product else { throw StudioError.denied }
+            guard let product else { message = "retry_price"; return }
             switch try await product.purchase() {
             case .success(.verified(let t)) where t.productID == productID && t.revocationDate == nil:
                 pro = true
@@ -71,7 +78,16 @@ enum Delivery { case one, photos, zip }
     @Published var progress = 0
     @Published var busy = false
     @Published var inspecting = 0
-    @Published var sharing: URL?
+    @Published var sharing: URL? {
+        didSet { if let sharing { shareDirectory = sharing.deletingLastPathComponent() } }
+    }
+    private var shareDirectory: URL?
+    func finishSharing() {
+        sharing = nil
+        if let dir = shareDirectory { try? FileManager.default.removeItem(at:dir) }
+        shareDirectory = nil
+        considerReview()
+    }
     @Published var alert: String?
     @Published var picker = false
     @Published var language = UserDefaults.standard.string(forKey:"locale") ?? "en" {
@@ -80,6 +96,7 @@ enum Delivery { case one, photos, zip }
     var job: Job? { state.jobs.first { $0.id == selected } ?? state.jobs.first }
     var ready: [Job] { state.jobs.filter { $0.stage == .ready } }
     var studio: Studio?
+    let previews = PreviewCache()
     private var started = false
 
     func t(_ key: String) -> String {
@@ -101,6 +118,7 @@ enum Delivery { case one, photos, zip }
         }
         #endif
         do {
+            await Task.detached(priority:.utility) { Studio.sweepExports() }.value
             let disk = try Studio(root)
             var attributes = URLResourceValues()
             attributes.isExcludedFromBackup = true
@@ -115,7 +133,7 @@ enum Delivery { case one, photos, zip }
                 }
             }
             selected = state.jobs.first?.id ?? ""
-            for i in state.jobs.indices where !FileManager.default.fileExists(atPath:disk.url(state.jobs[i].id+".png").path) && state.jobs[i].stage == .ready {
+            for i in state.jobs.indices where state.jobs[i].stage == .ready && (max(state.jobs[i].width,state.jobs[i].height) > Format.exportLimit || !FileManager.default.fileExists(atPath:disk.url(state.jobs[i].id+".png").path)) {
                 state.jobs[i].stage = .waiting
             }
             persist()
@@ -126,12 +144,19 @@ enum Delivery { case one, photos, zip }
         guard !busy, let disk = studio else { return }
         busy = true
         defer { busy = false }
-        let format = state.format
-        progress = state.jobs.filter { $0.stage != .waiting }.count
-        for i in state.jobs.indices where state.jobs[i].stage == .waiting {
-            let input = state.jobs[i]
+        while let idx = state.jobs.firstIndex(where: { $0.stage == .waiting }) {
+            progress = state.jobs.filter { $0.stage != .waiting }.count
+            let input = state.jobs[idx]
+            let format = state.format
             let value = await Task.detached(priority:.userInitiated) { disk.process(input,format) }.value
-            state.jobs[i] = value
+            guard let index = state.jobs.firstIndex(where: { $0.id == input.id }) else {
+                disk.delete(input)
+                continue
+            }
+            guard state.jobs[index].recipe == input.recipe, format.ratio == state.format.ratio,
+                  format.fill == state.format.fill else { continue }
+            previews.invalidate(input.id)
+            state.jobs[index] = value
             progress += 1
             persist()
         }
@@ -159,9 +184,8 @@ enum Delivery { case one, photos, zip }
         state.jobs.removeAll { $0.id == job.id }
         selected = state.jobs.first?.id ?? ""
         persist()
-        if let studio {
-            for suffix in ["",".png","-thumb.png"] { try? FileManager.default.removeItem(at:studio.url(job.id+suffix)) }
-        }
+        previews.invalidate(job.id)
+        studio?.delete(job)
         page = .home
     }
     func receive(_ results: [PHPickerResult]) async {
@@ -178,6 +202,10 @@ enum Delivery { case one, photos, zip }
             }
             if let new {
                 if first {
+                    for sample in state.jobs where sample.sample {
+                        previews.invalidate(sample.id)
+                        studio.delete(sample)
+                    }
                     state.jobs.removeAll(where:{ $0.sample })
                     selected = new.id
                     first = false
@@ -202,8 +230,9 @@ enum Delivery { case one, photos, zip }
                 let access = await PHPhotoLibrary.requestAuthorization(for:.addOnly)
                 guard access == .authorized || access == .limited else { throw StudioError.denied }
             }
-            let dest = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at:dest,withIntermediateDirectories:true)
+            let dest = try Studio.exportDirectory()
+            var sharingArchive = false
+            defer { if !sharingArchive { try? FileManager.default.removeItem(at:dest) } }
             let zip = dest.appendingPathComponent("LotMatte.zip")
             let archive = mode == .zip ? try Archive(zip) : nil
             let format = state.format
@@ -219,10 +248,13 @@ enum Delivery { case one, photos, zip }
                         try await PHPhotoLibrary.shared().performChanges {
                             PHAssetCreationRequest.forAsset().addResource(with:.photo,fileURL:file,options:nil)
                         }
-                        state.counted.insert(item.id)
+                        if !item.sample { state.counted.insert(item.id) }
                     }
                     delivered.append(item.id)
                 } catch {
+                    if mode != .zip && PHPhotoLibrary.authorizationStatus(for:.addOnly) == .denied {
+                        throw StudioError.denied
+                    }
                     if let i = state.jobs.firstIndex(where:{$0.id == item.id}) { state.jobs[i].stage = .failed }
                     alert = "error_message"
                 }
@@ -232,13 +264,16 @@ enum Delivery { case one, photos, zip }
             }
             if let archive, !delivered.isEmpty {
                 try archive.finish()
-                state.counted.formUnion(delivered)
+                state.counted.formUnion(state.billable(delivered))
+                sharingArchive = true
                 sharing = zip
             }
             if mode != .one && delivered.count >= 2 { state.batchDone = true }
             persist()
             page = .home
             if mode != .zip && alert == nil { alert = "saved" }
+        } catch StudioError.denied {
+            alert = "photos_denied"
         } catch { alert = "error_message" }
     }
     func considerReview() {

@@ -99,7 +99,7 @@ extension StudioView {
                 }
                 context.stroke(path,with:.color((keep ? p.accent:Color.red).opacity(0.6)),
                                style:StrokeStyle(lineWidth:size/(zoomed ? 2:1),lineCap:.round,lineJoin:.round))
-            }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0)
+            }.contentShape(Rectangle()).highPriorityGesture(DragGesture(minimumDistance:0)
                 .onChanged { v in
                     line.append(CGPoint(x:max(0,min(1,v.location.x/w)),y:max(0,min(1,v.location.y/h))))
                 }.onEnded { _ in
@@ -123,11 +123,20 @@ extension StudioView {
             benefit("manual","slider.horizontal.3")
         }.padding(.vertical,8)
         Divider()
-        StackFit {
-            Text(store.product?.displayPrice ?? "$14.99").font(.custom("Sora-SemiBold",size:34,relativeTo:.largeTitle)).accessibilityIdentifier("price")
-            Text(t("once")).foregroundStyle(p.muted)
+        Group {
+            if let product = store.product {
+                StackFit {
+                    Text(product.displayPrice).font(.custom("Sora-SemiBold",size:34,relativeTo:.largeTitle)).accessibilityIdentifier("price")
+                    Text(t("once")).foregroundStyle(p.muted)
+                }
+            } else if !store.loading {
+                Button(t("retry_price")) { Task { await store.reload() } }
+            }
+            if store.busy || store.loading { ProgressView() }
         }
-        action("unlock",true) { Task { await store.purchase(restore:false) } }.disabled(store.busy)
+        action("unlock",true) { Task { await store.purchase(restore:false) } }
+            .disabled(store.busy || store.loading || store.product == nil)
+            .task { if store.product == nil { await store.reload() } }
         Text(t("promise")).font(.footnote).foregroundStyle(p.muted)
         StackFit {
             Button(t("restore")) { Task { await store.purchase(restore:true) } }.disabled(store.busy).frame(minHeight:44).accessibilityIdentifier("restore")
@@ -195,13 +204,35 @@ extension StudioView {
                 Text("1080×1350").font(.caption.monospacedDigit())
                 Spacer()
                 icon("send","square.and.arrow.up") {
-                    let file = URL.temporaryDirectory.appendingPathComponent("LotMatte.png")
-                    do {
-                        guard let data = proof?.pngData() else { throw StudioError.image }
-                        try data.write(to:file,options:.atomic)
-                        m.sharing = file
-                    } catch { m.alert = "error_message" }
-                }.disabled(proof == nil)
+                    guard let proof else { return }
+                    proofExport = Task {
+                        defer { proofExport = nil }
+                        let worker = Task.detached(priority:.userInitiated) {
+                            try Task.checkCancellation()
+                            guard let data = proof.pngData() else { throw StudioError.image }
+                            try Task.checkCancellation()
+                            let dir = try Studio.exportDirectory()
+                            do {
+                                let file = dir.appendingPathComponent("LotMatte.png")
+                                try data.write(to:file,options:.atomic)
+                                try Task.checkCancellation()
+                                return file
+                            } catch {
+                                try? FileManager.default.removeItem(at:dir)
+                                throw error
+                            }
+                        }
+                        do {
+                            let file = try await withTaskCancellationHandler {
+                                try await worker.value
+                            } onCancel: { worker.cancel() }
+                            if Task.isCancelled {
+                                try? FileManager.default.removeItem(at:file.deletingLastPathComponent())
+                            } else { m.sharing = file }
+                        } catch is CancellationError { }
+                        catch { m.alert = "error_message" }
+                    }
+                }.disabled(proof == nil || proofExport != nil)
             }
             if let proof {
                 Image(uiImage:proof).resizable().scaledToFit().frame(maxHeight:m.page == .settings ? 250:465)
@@ -213,7 +244,22 @@ extension StudioView {
                 .onChange(of:m.state.hide) { _,_ in m.persist() }
                 .task(id:"\(m.language)\(m.state.hide)\(job.id)") {
                     guard let file = m.studio?.url(job.id) else { return }
-                    proof = Proof.make(file,job:job,hidden:m.state.hide,before:t("before"),after:t("after"))
+                    proof = nil
+                    proofExport?.cancel()
+                    let hidden = m.state.hide, before = t("before"), after = t("after")
+                    let worker = Task.detached(priority:.userInitiated) {
+                        Proof.make(file,job:job,hidden:hidden,before:before,after:after)
+                    }
+                    let image = await withTaskCancellationHandler {
+                        await worker.value
+                    } onCancel: { worker.cancel() }
+                    guard !Task.isCancelled else { return }
+                    proof = image
+                    if image == nil { m.alert = "error_message" }
+                }
+                .onDisappear {
+                    proofExport?.cancel()
+                    proof = nil
                 }
         }
     }
@@ -221,8 +267,8 @@ extension StudioView {
 
 enum Proof {
     static func make(_ url: URL, job: Job, hidden: Bool, before: String, after: String) -> UIImage? {
-        guard let raw = try? Plate.read(url,limit:1350),
-              let (cut,_) = try? Plate.render(raw,recipe:job.recipe,format:nil,vision:!job.sample) else { return nil }
+        guard !Task.isCancelled, let raw = try? Plate.read(url,limit:1350), !Task.isCancelled,
+              let (cut,_) = try? Plate.render(raw,recipe:job.recipe,format:nil,vision:!job.sample), !Task.isCancelled else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true

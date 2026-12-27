@@ -59,8 +59,12 @@ assert not re.search(r"java\.net|HttpURLConnection|URL\s*\(|OkHttp|Retrofit|Sock
 assert set(re.findall(r"R\.string\.(\w+)", kt)) <= keys
 for tree, extension in [(ios, "*.swift"), (android, "*.kt")]:
     source = "\n".join(f.read_text() for f in tree.rglob(extension))
-    for value in [product["productID"], "https://bigpump.cc/privacy/", "lineascription@gmail.com", "14.99"]:
+    for value in [product["productID"], "https://bigpump.cc/privacy/", "lineascription@gmail.com"]:
         assert value in source, value
+    # The fixture price is checked above. Both storefronts must display live prices.
+    assert product["displayPrice"] not in source, "Hardcoded storefront price"
+    assert ("product.displayPrice" if tree == ios else "oneTimePurchaseOfferDetails?.formattedPrice") in source
+    assert "retry_price" in source and "nothing_to_restore" in source and "restored" in source
 
 assert (app/"design/icon-option-c.png").read_bytes() == (ios/"Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
 for d, factor in zip(["mdpi","hdpi","xhdpi","xxhdpi","xxxhdpi"], [2,3,4,6,8]):

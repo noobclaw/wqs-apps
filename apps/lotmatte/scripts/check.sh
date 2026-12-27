@@ -4,8 +4,8 @@ cd "$(dirname "$0")/.."
 python3 scripts/verify.py
 swiftc -frontend -parse ios/LotMatte*/*.swift
 mkdir -p scripts/.build
-swiftc -O -module-cache-path scripts/.build ios/LotMatte/{Matte,Queue}.swift scripts/smoke.swift -o scripts/.build/check
-scripts/.build/check
+swiftc -O -module-cache-path scripts/.build ios/LotMatte/{Matte,Queue}.swift ios/LotMatteTests/PipelineTests.swift scripts/smoke.swift -o scripts/.build/check
+scripts/.build/check "$@"
 python3 - <<'PY'
 from zipfile import ZipFile
 from pathlib import Path

@@ -100,6 +100,23 @@ class PixelTests {
             }
         }
     }
+    @Test fun deliveryContinuesAfterOutOfMemoryAndCountsOnlyUserPhotos() {
+        val items = List(3) { i ->
+            Item(name="photo$i",sample=i==1,stage=Stage.READY).also { disk.file(item.id).copyTo(disk.file(it.id)) }
+        }
+        var saves = 0
+        val result = disk.deliver(Session(items),"",Delivery.PHOTOS,disk.root,{
+            if (saves++ == 0) throw OutOfMemoryError("simulated per-item failure")
+        }) { _,_ -> }
+        assertTrue(result.failed)
+        assertEquals(3,saves)
+        assertEquals(Stage.FAILED,result.session.items.first().stage)
+        assertEquals(setOf(items.last().id),result.session.counted)
+        val retry = disk.deliver(result.session,"",Delivery.ZIP,disk.root,{ fail() }) { _,_ -> }
+        assertFalse(retry.failed)
+        assertEquals(setOf(items.last().id),retry.session.counted)
+    }
+
     @Test fun TC_REF_01_SHR_01() {
         val src = disk.file(item.id)
         fun digest() = MessageDigest.getInstance("SHA-256").digest(src.readBytes())
@@ -181,7 +198,9 @@ class Screens {
         val initial = m.state
         compose.runOnIdle {
             m.back()
-            m.update(initial.copy(counted=(1..5).map { it.toString() }.toSet()))
+            // Exercise the sixth user photo, since the bundled demos are free.
+            val userItems = initial.items.map { it.copy(sample=false) }
+            m.update(initial.copy(items=userItems,counted=(1..5).map { it.toString() }.toSet()))
             m.export(Delivery.ONE)
             assertEquals(Page.PAYWALL,m.page)
         }

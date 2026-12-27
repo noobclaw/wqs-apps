@@ -52,4 +52,9 @@
     <string name="review_request">LotMatte를 평가하시겠어요?</string>
     <string name="saved">저장됨</string>
     <string name="back">뒤로</string>
+    <string name="photos_denied">설정에서 LotMatte의 사진 추가를 허용한 후 다시 저장하세요.</string>
+    <string name="open_settings">설정 열기</string>
+    <string name="restored">구매를 복원했습니다.</string>
+    <string name="nothing_to_restore">이전 구매 내역이 없습니다.</string>
+    <string name="retry_price">가격을 불러올 수 없습니다. 다시 시도</string>
 </resources>

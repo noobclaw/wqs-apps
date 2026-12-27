@@ -1,10 +1,36 @@
 import Foundation
 import CoreText
+import CoreVideo
 import CryptoKit
 
 // Run from apps/lotmatte with scripts/check.sh on a Mac with command-line tools.
 @main enum Check {
     static func main() throws {
+        // scripts/check.sh --vision additionally requires a working Neural Engine.
+        if CommandLine.arguments.contains("--vision") {
+            do {
+                let coverage = try PipelineFixtures.visionCoverage(URL(fileURLWithPath:"ios/LotMatte/sample0.png"))
+                precondition(coverage > 0.25 && coverage < 0.75)
+                print("Live Vision foreground fraction",coverage)
+            } catch {
+                print("Live Vision mask on sample0.png failed",error)
+                exit(1)
+            }
+        }
+        let floats = try PipelineFixtures.extracted(kCVPixelFormatType_OneComponent32Float)
+        let bytes = try PipelineFixtures.extracted(kCVPixelFormatType_OneComponent8)
+        precondition(floats == [0,64,128,191,255,26] && bytes == [0,1,2,10,11,12])
+        for white in [true,false] {
+            let errors = try PipelineFixtures.mismatches(white:white)
+            precondition(errors == 0,"Mask mismatches: \(errors), white=\(white)")
+        }
+        let soft = try PipelineFixtures.softWhiteProduct()
+        precondition(soft.retained > 0.85 && soft.backgroundPixels == 0)
+        print("Noisy soft white product retained",soft.retained,"background pixels",soft.backgroundPixels)
+        precondition(Format.fit(8064,6048) == (4096,3072))
+        precondition(Format().size(8064,6048) == (4096,4096))
+        precondition(Format(ratio:1).size(8064,6048) == (3276,4095))
+        print("Padded float and byte masks, white highlights, shaded backdrop and 48 MP geometry passed")
         let dir = URL(fileURLWithPath:"scripts/.build/smoke")
         try? FileManager.default.removeItem(at:dir)
         let studio = try Studio(dir)

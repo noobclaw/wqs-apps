@@ -90,6 +90,41 @@ struct Press: ButtonStyle {
     }
 }
 
+@MainActor final class PreviewCache {
+    private let images = NSCache<NSString,UIImage>()
+    init() { images.totalCostLimit = 12*1024*1024 }
+    func invalidate(_ id: String) {
+        for suffix in [".png","-thumb.png"] { images.removeObject(forKey:(id+suffix) as NSString) }
+    }
+    func image(_ file: URL) async -> UIImage? {
+        let key = file.lastPathComponent as NSString
+        if let cached = images.object(forKey:key) { return cached }
+        let decoded = await Task.detached(priority:.userInitiated) {
+            UIImage(contentsOfFile:file.path)?.preparingForDisplay()
+        }.value
+        guard !Task.isCancelled, let decoded else { return nil }
+        images.setObject(decoded,forKey:key,cost:Int(decoded.size.width*decoded.size.height)*4)
+        return decoded
+    }
+}
+
+private struct CachedPreview: View {
+    let file: URL
+    let cache: PreviewCache
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image { Image(uiImage:image).resizable().scaledToFit() }
+            else { Color.clear }
+        }.task(id:file) {
+            image = nil
+            let next = await cache.image(file)
+            if !Task.isCancelled { image = next }
+        }
+    }
+}
+
 struct StudioView: View {
     @ObservedObject var m: Workbench
     @ObservedObject var store: Store
@@ -106,6 +141,7 @@ struct StudioView: View {
     @State var line = [CGPoint]()
     @State var preview: CGImage?
     @State var proof: UIImage?
+    @State var proofExport: Task<Void,Never>?
     var p: Palette { Palette(dark:scheme == .dark) }
     var wide: Bool { type > .large || !["en","zh-Hant","zh-Hans","ja"].contains(m.language) }
     var t: (String)->String { m.t }
@@ -127,17 +163,24 @@ struct StudioView: View {
                 }
             }.padding(.horizontal,16).padding(.bottom,18).disabled(m.busy)
         }
+        .scrollDisabled(m.page == .refine && !line.isEmpty)
+        .onDisappear { line = [] }
         .scrollDismissesKeyboard(.interactively)
         .background(p.canvas.ignoresSafeArea()).foregroundStyle(p.ink).tint(p.accent)
         .font(.body.weight(.medium)).buttonStyle(Press())
         .id(m.page)
         .sheet(isPresented:$m.picker) { ImportPicker(owner:m) }
-        .sheet(isPresented:Binding(get:{m.sharing != nil},set:{if !$0 { m.sharing = nil }}),onDismiss:{ m.considerReview() }) {
+        .sheet(isPresented:Binding(get:{m.sharing != nil},set:{if !$0 { m.sharing = nil }}),onDismiss:{ m.finishSharing() }) {
             if let url = m.sharing { ShareSheet(file:url) }
         }
         .onChange(of:store.pro) { _,owned in if owned && m.page == .paywall { m.page = .home } }
         .onChange(of:store.message) { _,value in if let value { m.alert = value; store.message = nil } }
         .alert(t(m.alert ?? "done"),isPresented:Binding(get:{m.alert != nil},set:{ if !$0 { m.alert = nil } }),presenting:m.alert) { key in
+            if key == "photos_denied" {
+                Button(t("open_settings")) {
+                    if let url = URL(string:UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            }
             if key == "review_request" { Button(t("rate")) { requestReview() } }
             Button(t("close_action"),role:.cancel) {
                 if key == "saved" { Task { try? await Task.sleep(for:.milliseconds(450)); m.considerReview() } }
@@ -209,8 +252,8 @@ struct StudioView: View {
         VStack(spacing:4) {
             ZStack {
                 Backdrop(index:m.inspecting)
-                if let job = m.job, let url = m.studio?.url(job.id+".png"), let img = UIImage(contentsOfFile:url.path) {
-                    Image(uiImage:img).resizable().scaledToFit()
+                if let job = m.job, job.stage == .ready, let url = m.studio?.url(job.id+".png") {
+                    CachedPreview(file:url,cache:m.previews).id(job.id)
                 } else if m.busy { ProgressView() }
                 else { Image(systemName:"photo.stack").font(.largeTitle).foregroundStyle(p.accent) }
             }.frame(height:300).overlay(alignment:.topTrailing) {
@@ -236,8 +279,8 @@ struct StudioView: View {
                     Button { refineJob(job) } label: {
                         ZStack(alignment:.topTrailing) {
                             RoundedRectangle(cornerRadius:14).fill(Color.white)
-                            if let path = m.studio?.url(job.id+"-thumb.png").path, let img = UIImage(contentsOfFile:path) {
-                                Image(uiImage:img).resizable().scaledToFit()
+                            if job.stage == .ready, let url = m.studio?.url(job.id+"-thumb.png") {
+                                CachedPreview(file:url,cache:m.previews)
                             }
                             Image(systemName:job.stage == .ready ? "checkmark.circle.fill" : (job.stage == .failed ? "exclamationmark.triangle.fill":"clock"))
                                 .font(.footnote).foregroundStyle(job.stage == .failed ? Color.red:p.accent).background(Color.white,in:Circle()).padding(4)
@@ -270,7 +313,12 @@ struct StudioView: View {
                         Button(labels[i][j]) {
                             if i == 0 { m.state.format.ratio = j }
                             if i == 1 { m.state.format.fill = [70,80,88][j] }
-                            if i == 2 { m.state.format.kind = j; m.inspecting = j == 0 ? 0:1 }
+                            if i == 2 {
+                                m.state.format.kind = j
+                                m.inspecting = j == 0 ? 0:1
+                                m.persist()
+                                return
+                            }
                             m.reprocess()
                         }
                     }

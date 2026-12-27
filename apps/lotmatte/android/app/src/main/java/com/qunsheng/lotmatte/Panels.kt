@@ -48,17 +48,21 @@ private const val POLICY = "https://bigpump.cc/privacy/"
         }
     }
     HorizontalDivider(color=c.outline)
-    val amount = m.billing.price ?: "$14.99"
-    if (stacked || amount.length>10) {
+    LaunchedEffect(Unit) { m.billing.refresh() }
+    val amount = m.billing.price
+    if (m.billing.loading || m.billing.busy) CircularProgressIndicator(Modifier.size(26.dp))
+    if (amount == null) {
+        if (!m.billing.loading) TextButton(onClick={ m.billing.refresh() }) { Text(tr(R.string.retry_price)) }
+    } else if (stacked || amount.length>10) {
         Text(amount,fontFamily=sora,fontSize=26.sp)
         Text(tr(R.string.once))
     } else Row(verticalAlignment=Alignment.CenterVertically) {
         Text(amount,fontFamily=sora,fontSize=34.sp,fontWeight=FontWeight.SemiBold)
         Text("  "+tr(R.string.once),color=c.onSurfaceVariant)
     }
-    Action(R.string.unlock,true) { m.billing.unlock(activity) }
+    Action(R.string.unlock,true,enabled=amount != null && !m.billing.busy && !m.billing.loading) { m.billing.unlock(activity) }
     Text(tr(R.string.promise),fontSize=14.sp,color=c.onSurfaceVariant,textAlign=TextAlign.Center)
-    @Composable fun Restore() { TextButton(onClick={ m.billing.refresh(true) }) { Text(tr(R.string.restore)) } }
+    @Composable fun Restore() { TextButton(enabled=!m.billing.busy,onClick={ m.billing.refresh(true) }) { Text(tr(R.string.restore)) } }
     @Composable fun Privacy() { TextButton(onClick={ activity.openPage(POLICY) }) { Text(tr(R.string.privacy)) } }
     if (stacked) { Restore(); Privacy() }
     else Row { Restore(); Privacy() }
@@ -104,7 +108,7 @@ private const val POLICY = "https://bigpump.cc/privacy/"
         HorizontalDivider(color=studioColors.outline)
         Entry(R.string.privacy,Icons.Outlined.PrivacyTip,"bigpump.cc") { activity.openPage(POLICY) }
         HorizontalDivider(color=studioColors.outline)
-        Entry(R.string.rate,Icons.Outlined.StarOutline) { activity.requestRating() }
+        Entry(R.string.rate,Icons.Outlined.StarOutline) { activity.rateInStore() }
         HorizontalDivider(color=studioColors.outline)
         Entry(R.string.support,Icons.Outlined.Email) { activity.openPage("mailto:lineascription@gmail.com") }
     }
@@ -122,6 +126,7 @@ private const val POLICY = "https://bigpump.cc/privacy/"
     LaunchedEffect(job,hidden,before) {
         try { proof = withContext(Dispatchers.Default) { Proof.make(m.disk.file(job.id),job,hidden,before,after) } }
         catch (e: CancellationException) { throw e }
+        catch (_: OutOfMemoryError) { m.error=R.string.error_message }
         catch (_: Exception) { m.error=R.string.error_message }
     }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -132,10 +137,14 @@ private const val POLICY = "https://bigpump.cc/privacy/"
             val image = proof ?: return@IconButton
             scope.launch {
                 val file = File(m.out,"LotMatte.png")
-                withContext(Dispatchers.IO) {
-                    file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
-                }
-                m.share=file
+                try {
+                    withContext(Dispatchers.IO) {
+                        file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
+                    }
+                    m.share=file
+                } catch (e: CancellationException) { throw e }
+                  catch (_: OutOfMemoryError) { m.error=R.string.error_message }
+                  catch (_: Exception) { m.error=R.string.error_message }
             }
         },enabled=proof!=null) { Icon(Icons.Outlined.IosShare,tr(R.string.share),tint=studioColors.primary) }
     }
@@ -155,6 +164,7 @@ private const val POLICY = "https://bigpump.cc/privacy/"
     var focus by remember { mutableStateOf(TransformOrigin(0.78f,0.30f)) }
     var keep by remember { mutableStateOf(true) }
     var brush by remember { mutableFloatStateOf(24f) }
+    val brushPx = with(LocalDensity.current) { brush.dp.toPx() }
     val undo = remember { mutableStateListOf<Recipe>() }
     fun change(next: Recipe) {
         if (next==recipe) return
@@ -168,6 +178,7 @@ private const val POLICY = "https://bigpump.cc/privacy/"
         try {
             preview = withContext(Dispatchers.Default) { Matte.render(Matte.read(m.disk.file(item.id),900),current,null).bitmap }
         } catch (e: CancellationException) { throw e }
+        catch (_: OutOfMemoryError) { m.error=R.string.error_message }
         catch (_: Exception) { m.error=R.string.error_message }
     }
     Header(m,R.string.refine) { m.apply(recipe,false) }
@@ -180,7 +191,7 @@ private const val POLICY = "https://bigpump.cc/privacy/"
             ).testTag("refineCanvas")) {
                 Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize())
                 val tint = if(keep) studioColors.primary else Color.Red
-                Canvas(Modifier.fillMaxSize().pointerInput(keep,brush,zoom) {
+                Canvas(Modifier.fillMaxSize().pointerInput(keep,brushPx,zoom) {
                     awaitEachGesture {
                         val first = awaitFirstDown(requireUnconsumed=false)
                         first.consume()
@@ -193,12 +204,26 @@ private const val POLICY = "https://bigpump.cc/privacy/"
                             touch.consume()
                             points.add(location(touch.position))
                         } while (touch.pressed)
-                        val stroke = Stroke(keep,brush/2/zoom/max(size.width,size.height),points.toList())
+                        val stroke = Stroke(keep,brushPx/2/zoom/max(size.width,size.height),points.toList())
                         change(recipe.copy(strokes=recipe.strokes+stroke))
                         points.clear()
                     }
                 }) {
-                    for (point in points) drawCircle(tint.copy(alpha=0.55f),brush/2/zoom,Offset(point.x*size.width,point.y*size.height))
+                    val ink = tint.copy(alpha=0.55f)
+                    val width = brushPx/zoom
+                    if (points.size == 1) {
+                        val p = points.first()
+                        drawCircle(ink,width/2,Offset(p.x*size.width,p.y*size.height))
+                    } else if (points.isNotEmpty()) {
+                        val path = Path()
+                        points.forEachIndexed { index, p ->
+                            val x = p.x*size.width
+                            val y = p.y*size.height
+                            if (index == 0) path.moveTo(x,y) else path.lineTo(x,y)
+                        }
+                        drawPath(path,ink,style=androidx.compose.ui.graphics.drawscope.Stroke(
+                            width=width,cap=StrokeCap.Round,join=StrokeJoin.Round))
+                    }
                 }
             }
         }
@@ -215,11 +240,11 @@ private const val POLICY = "https://bigpump.cc/privacy/"
     Keys(m,true)
     Actions({ Action(R.string.keep,keep,it,Icons.Outlined.Brush) { keep=true } },
         { Action(R.string.erase,!keep,it,Icons.Outlined.AutoFixNormal) { keep=false } })
-    if (stacked) Text(tr(R.string.brush)+" · "+brush.toInt()+" px")
+    if (stacked) Text(tr(R.string.brush)+" · "+brushPx.toInt()+" px")
     Row(verticalAlignment=Alignment.CenterVertically) {
         if (!stacked) Text(tr(R.string.brush))
         Slider(brush,{ brush=it },Modifier.weight(1f),valueRange=4f..128f)
-        if (!stacked) Text(brush.toInt().toString()+" px")
+        if (!stacked) Text(brushPx.toInt().toString()+" px")
     }
     if(stacked) Text(tr(R.string.feather))
     Row(verticalAlignment=Alignment.CenterVertically) {

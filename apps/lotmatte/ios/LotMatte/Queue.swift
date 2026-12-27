@@ -21,7 +21,10 @@ struct Session: Codable {
     var first = Date()
     var last: Date?
     var batchDone = false
-    func permits(_ ids: [String], pro: Bool) -> Bool { pro || counted.union(ids).count <= 5 }
+    func billable(_ ids: [String]) -> Set<String> {
+        Set(ids).subtracting(jobs.filter(\.sample).map(\.id))
+    }
+    func permits(_ ids: [String], pro: Bool) -> Bool { pro || billable(Array(counted)+ids).count <= 5 }
     func review(now: Date, blocked: Bool) -> Bool {
         batchDone && !blocked && now.timeIntervalSince(first) >= 300 && now.timeIntervalSince(last ?? .distantPast) >= 30*86400
     }
@@ -34,9 +37,23 @@ struct Studio {
         try FileManager.default.createDirectory(at: root,withIntermediateDirectories:true)
     }
     func url(_ name: String) -> URL { root.appendingPathComponent(name) }
+    func delete(_ job: Job) {
+        for suffix in ["",".png","-thumb.png"] { try? FileManager.default.removeItem(at:url(job.id+suffix)) }
+    }
+    private static let exports = URL.temporaryDirectory.appendingPathComponent("LotMatte-exports",isDirectory:true)
+    static func exportDirectory() throws -> URL {
+        let dir = exports.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        return dir
+    }
+    static func sweepExports() {
+        try? FileManager.default.removeItem(at:exports)
+    }
     func load() throws -> Session {
         if !FileManager.default.fileExists(atPath:url("queue.json").path) { return Session() }
-        return try JSONDecoder().decode(Session.self,from:Data(contentsOf:url("queue.json")))
+        var state = try JSONDecoder().decode(Session.self,from:Data(contentsOf:url("queue.json")))
+        state.counted = state.billable(Array(state.counted))
+        return state
     }
     func persist(_ state: Session) throws {
         try JSONEncoder().encode(state).write(to:url("queue.json"),options:.atomic)
@@ -51,12 +68,8 @@ struct Studio {
             var job = input
             do {
                 let file = url(job.id)
-                guard let src = CGImageSourceCreateWithURL(file as CFURL,nil),
-                      let props = CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
-                      let w = props[kCGImagePropertyPixelWidth] as? Int,
-                      let h = props[kCGImagePropertyPixelHeight] as? Int else { throw StudioError.image }
-                let rotated = (props[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
-                (job.width,job.height) = format.size(rotated ? h:w,rotated ? w:h)
+                let (w,h) = try Plate.dimensions(file)
+                (job.width,job.height) = format.size(w,h)
                 let (image,coverage) = try Plate.render(Plate.read(file,limit:720),recipe:job.recipe,
                                                        format:Format(ratio:format.ratio,fill:format.fill),vision:!job.sample)
                 try Plate.save(image,to:url(job.id+".png"))
@@ -69,7 +82,7 @@ struct Studio {
     }
     func export(_ job: Job, _ format: Format, to file: URL) throws {
         try autoreleasepool {
-            let (image,_) = try Plate.render(Plate.read(url(job.id)),recipe:job.recipe,format:format,vision:!job.sample)
+            let image = try Plate.export(url(job.id),recipe:job.recipe,format:format,vision:!job.sample)
             try Plate.save(image,to:file,jpeg:format.kind == 2)
         }
     }

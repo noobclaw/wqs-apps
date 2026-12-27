@@ -51,3 +51,8 @@
 "review_request" = "LotMatte を評価しますか？";
 "saved" = "保存しました";
 "back" = "戻る";
+"photos_denied" = "設定で LotMatte に写真の追加を許可してから、もう一度保存してください。";
+"open_settings" = "設定を開く";
+"restored" = "購入を復元しました。";
+"nothing_to_restore" = "過去の購入が見つかりません。";
+"retry_price" = "価格を取得できません。再試行";

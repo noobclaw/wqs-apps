@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,6 +72,13 @@ class MainActivity : ComponentActivity() {
     fun requestRating() {
         val client = ReviewManagerFactory.create(this)
         client.requestReviewFlow().addOnSuccessListener { client.launchReviewFlow(this,it) }
+    }
+    fun rateInStore() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=com.qunsheng.lotmatte")))
+        } catch (_: android.content.ActivityNotFoundException) {
+            openPage("https://play.google.com/store/apps/details?id=com.qunsheng.lotmatte")
+        }
     }
     fun openPage(url: String) {
         try { startActivity(Intent(if (url.startsWith("mailto:")) Intent.ACTION_SENDTO else Intent.ACTION_VIEW,Uri.parse(url))) }
@@ -152,9 +160,9 @@ class MainActivity : ComponentActivity() {
         if (finish != null) TextButton(onClick=finish) { Text(tr(R.string.done)) } else Spacer(Modifier.width(48.dp))
     }
 }
-@Composable fun Action(key: Int, primary: Boolean = false, modifier: Modifier = Modifier, icon: ImageVector? = null, run: () -> Unit) {
+@Composable fun Action(key: Int, primary: Boolean = false, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, run: () -> Unit) {
     val c = studioColors
-    Surface(onClick=run,modifier=modifier.fillMaxWidth().heightIn(min=52.dp),shape=panel,
+    Surface(onClick=run,enabled=enabled,modifier=modifier.alpha(if (enabled) 1f else 0.45f).fillMaxWidth().heightIn(min=52.dp),shape=panel,
         color=if(primary) c.primary else c.surface,contentColor=if(primary) c.onPrimary else c.primary) {
         Row(Modifier.padding(10.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
             if (icon != null && !large) { Icon(icon,null,Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
@@ -278,7 +286,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     Options(m)
-    Actions({ Action(R.string.add,false,it,Icons.Outlined.Add,add) },
+    Actions({ Action(R.string.add,false,it,Icons.Outlined.Add,run=add) },
         { Action(R.string.export_batch,true,it,Icons.Outlined.IosShare) { m.page=Page.OUTPUT } })
     if (m.state.items.any { it.stage==Stage.FAILED }) Action(R.string.retry) { m.process(retry=true) }
     Action(R.string.process) { m.process() }
@@ -303,12 +311,14 @@ class MainActivity : ComponentActivity() {
                 list[i].forEachIndexed { j,title ->
                     DropdownMenuItem(text={ Text(title) },onClick={
                         open=false
-                        if (i==2) m.inspect=if(j==0) 0 else 1
-                        m.process(when(i) {
-                            0 -> f.copy(ratio=j)
-                            1 -> f.copy(fill=listOf(70,80,88)[j])
-                            else -> f.copy(kind=j)
-                        })
+                        when (i) {
+                            0 -> m.process(f.copy(ratio=j))
+                            1 -> m.process(f.copy(fill=listOf(70,80,88)[j]))
+                            else -> {
+                                m.inspect=if(j==0) 0 else 1
+                                m.update(m.state.copy(format=f.copy(kind=j)))
+                            }
+                        }
                     })
                 }
             }
@@ -333,11 +343,11 @@ class MainActivity : ComponentActivity() {
     Header(m,R.string.export_batch)
     Options(m)
     val f = m.state.format
-    OutlinedTextField(f.prefix,{ m.update(m.state.copy(format=f.copy(prefix=it))) },label={ Text(tr(R.string.prefix)) },singleLine=true)
+    OutlinedTextField(f.prefix,{ m.update(m.state.copy(format=f.copy(prefix=it)),debounce=true) },label={ Text(tr(R.string.prefix)) },singleLine=true)
     Text(f.name(1))
     if (!m.billing.pro) Text(tr(R.string.trial)+" · "+maxOf(0,5-m.state.counted.size))
-    Action(R.string.naming,true) { m.export(Delivery.ZIP) }
-    Action(R.string.save_all) { save(Delivery.PHOTOS) }
-    Action(R.string.save_one) { save(Delivery.ONE) }
+    Action(R.string.naming,true,enabled=m.ready.isNotEmpty()) { m.export(Delivery.ZIP) }
+    Action(R.string.save_all,enabled=m.ready.isNotEmpty()) { save(Delivery.PHOTOS) }
+    Action(R.string.save_one,enabled=m.item?.stage == Stage.READY) { save(Delivery.ONE) }
     if(m.item!=null) Action(R.string.remove_item) { m.remove() }
 }

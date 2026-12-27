@@ -35,19 +35,44 @@ import kotlin.math.*
     val batchDone: Boolean = false,
     val language: String = "en"
 ) {
-    fun permits(ids: List<String>, pro: Boolean) = pro || (counted+ids).size <= 5
+    fun billable(ids: Collection<String>) = ids.toSet() - items.filter { it.sample }.map { it.id }.toSet()
+    fun permits(ids: List<String>, pro: Boolean) = pro || billable(counted+ids).size <= 5
     fun review(now: Long, blocked: Boolean) = batchDone && !blocked && now-first >= 300000 && (last==0L || now-last >= 30L*86400000)
 }
 
 enum class Delivery { ONE, PHOTOS, ZIP }
+data class DeliveryResult(val session: Session, val zip: File?, val failed: Boolean)
+
+internal data class ExportPlan(val size: Pair<Int,Int>, val decodeLimit: Int) {
+    companion object {
+        fun make(w: Int, h: Int, format: Format, heap: Long = Runtime.getRuntime().maxMemory()): ExportPlan {
+            // Leave headroom for the app, mask and codec. During decode we hold
+            // bitmap + RGB, during framing RGB + canvas. Adapt small heaps too.
+            val budget = min(128L*1024*1024,heap*3/4)
+            val edge = min(Format.EXPORT_LIMIT,sqrt(budget/6.0).toInt())
+            val (sw,sh) = Format.fit(w,h,edge)
+            val size = format.size(sw,sh)
+            // Reserve the alpha plane until the canvas is allocated, even if
+            // the runtime has not yet collected the last mask.
+            val pixels = min(budget/8,(budget-4L*size.first*size.second)/5)
+            val decode = min(edge,sqrt(pixels.toDouble()).toInt())
+            return ExportPlan(size,decode)
+        }
+    }
+}
 class Studio(val root: File) {
     init { root.mkdirs() }
     fun file(name: String) = File(root,name)
     private val journal = AtomicFile(file("queue.json"))
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     fun load(): Session? = try {
-        json.decodeFromString<Session>(journal.readFully().decodeToString())
-    } catch (_: java.io.FileNotFoundException) { null }
+        val state = json.decodeFromString<Session>(journal.readFully().decodeToString())
+        require(state.format.ratio in 0..2 && state.format.kind in 0..2 && state.format.fill in 1..100)
+        require(state.items.distinctBy { it.id }.size == state.items.size)
+        require(state.items.all { it.id.matches(Regex("[a-zA-Z0-9_-]+")) && it.recipe.feather in 0..4 })
+        state.copy(counted=state.billable(state.counted))
+    } catch (_: java.io.IOException) { null }
+      catch (_: IllegalArgumentException) { null }
 
     @Synchronized fun persist(state: Session) {
         val bytes = json.encodeToString(state).encodeToByteArray()
@@ -80,13 +105,14 @@ class Studio(val root: File) {
         return try {
             val path = file(item.id)
             val (w,h) = Matte.dimensions(path)
-            val (ow,oh) = f.size(w,h)
+            val (ow,oh) = ExportPlan.make(w,h,f).size
             val result = Matte.render(Matte.read(path,720),item.recipe,f.copy(kind=0))
             val preview = file(item.id+".png")
             Matte.save(result.bitmap,preview)
             Matte.save(Matte.read(preview,160),file(item.id+"-thumb.png"))
             item.copy(stage=Stage.READY,width=ow,height=oh,coverage=result.coverage)
-        } catch (_: Exception) { item.copy(stage=Stage.FAILED) }
+        } catch (_: OutOfMemoryError) { item.copy(stage=Stage.FAILED) }
+          catch (_: Exception) { item.copy(stage=Stage.FAILED) }
     }
     fun run(start: Session, progress: (Session) -> Unit): Session {
         var state = start
@@ -103,43 +129,61 @@ class Studio(val root: File) {
     fun export(item: Item, f: Format, dest: File) {
         val src = file(item.id)
         val (w,h) = Matte.dimensions(src)
-        val (ow,oh) = f.size(w,h)
-        val demand = 8L*w*h + 4L*ow*oh
-        require(demand <= max(192L*1024*1024,Runtime.getRuntime().maxMemory()*3/4))
-        val bits = Matte.render(Matte.read(src),item.recipe,f)
+        val plan = ExportPlan.make(w,h,f)
+        val bits = Matte.render(Matte.read(src,plan.decodeLimit),item.recipe,f,plan.size)
         Matte.save(bits.bitmap,dest,f.kind==2)
     }
     fun deliver(start: Session, selected: String, mode: Delivery, folder: File,
-                save: (File) -> Unit, progress: (Session,Int) -> Unit): Pair<Session,File?> {
+                save: (File) -> Unit, progress: (Session,Int) -> Unit): DeliveryResult {
         folder.mkdirs()
         val zip = if (mode == Delivery.ZIP) File(folder,"LotMatte.zip") else null
         var state = start
         val done = mutableSetOf<String>()
-        zip?.let { ZipOutputStream(it.outputStream().buffered()) }.use { stream ->
+        var failed = false
+        fun fail(item: Item) {
+            failed = true
+            state = state.copy(items=state.items.map { if (it.id == item.id) it.copy(stage=Stage.FAILED) else it })
+        }
+        var archive: ZipOutputStream? = null
+        try {
             for ((i,item) in start.items.filter { it.stage == Stage.READY && (mode != Delivery.ONE || it.id == selected) }.withIndex()) {
                 val path = File(folder,start.format.name(i+1))
                 try {
                     export(item,start.format,path)
-                    if (stream == null) {
+                    if (zip == null) {
                         save(path)
-                        state = state.copy(counted = state.counted+item.id)
+                        if (!item.sample) state = state.copy(counted = state.counted+item.id)
                     } else {
-                        stream.putNextEntry(ZipEntry(path.name))
-                        path.inputStream().use { it.copyTo(stream) }
-                        stream.closeEntry()
+                        path.inputStream().use { input ->
+                            // Android can reject closing an archive with no entries.
+                            val stream = archive ?: ZipOutputStream(zip.outputStream().buffered()).also { archive = it }
+                            stream.putNextEntry(ZipEntry(path.name))
+                            input.copyTo(stream)
+                            stream.closeEntry()
+                        }
                     }
                     done.add(item.id)
+                } catch (_: OutOfMemoryError) {
+                    fail(item)
                 } catch (_: Exception) {
-                    state = state.copy(items=state.items.map { if (it.id == item.id) it.copy(stage=Stage.FAILED) else it })
+                    fail(item)
                 } finally { path.delete() }
                 persist(state)
                 progress(state,i+1)
             }
+        } finally {
+            try {
+                archive?.close()
+            } catch (e: java.util.zip.ZipException) {
+                if (done.isNotEmpty()) throw e
+            } finally {
+                if (done.isEmpty()) zip?.delete()
+            }
         }
-        check(done.isNotEmpty())
-        state = state.copy(counted=state.counted+done,batchDone=state.batchDone || done.size>1)
+        if (done.isEmpty()) return DeliveryResult(state,null,true)
+        state = state.copy(counted=state.billable(state.counted+done),batchDone=state.batchDone || done.size>1)
         persist(state)
-        return state to zip
+        return DeliveryResult(state,zip,failed)
     }
 }
 
