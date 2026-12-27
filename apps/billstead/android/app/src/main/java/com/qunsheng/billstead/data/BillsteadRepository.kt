@@ -49,7 +49,10 @@ class BillsteadRepository(private val db: BillsteadDatabase) {
     // Small rows keep large PDF streams below the Android SQLite cursor window limit.
     fun archive(id: String, bytes: ByteArray) = db.runInTransaction {
         dao.clearArchive(id)
-        if (dao.documents().any { it.id == id }) {
+        val document = dao.documents().find { it.id == id }
+        if (document != null) {
+            // The chooser receiver may run without an Activity or a live ViewModel.
+            if (document.draft && Entry(document,dao.linesFor(id)).valid()) dao.issue(id)
             val size = 256 * 1024
             for (offset in bytes.indices step size) {
                 dao.archive(Archive(id, offset / size, bytes.copyOfRange(offset, minOf(offset + size, bytes.size))))

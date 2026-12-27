@@ -148,7 +148,7 @@ fun DocumentEditorScreen(activity: Activity, vm: BillsteadModel, e: Entry) {
                 listOf(R.string.subtotal to t.subtotal,R.string.discount to t.discount,R.string.tax to t.tax,
                     R.string.total to t.total,R.string.balance to t.balance).forEach { (id,value) ->
                     Row {
-                        Text(s(id) + if (id==R.string.tax) " (" + d.rate + "%)" else "",Modifier.weight(1f))
+                        Text(s(id) + if (id==R.string.tax) " (" + d.rate.ifEmpty { "0" } + "%)" else "",Modifier.weight(1f))
                         Money(value,d.currency,if (id==R.string.total) 22 else 15,id==R.string.total)
                     }
                 }

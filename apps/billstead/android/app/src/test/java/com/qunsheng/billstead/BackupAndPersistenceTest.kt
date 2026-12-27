@@ -26,6 +26,32 @@ class BackupAndPersistenceTest {
 
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
 
+    @Test fun bomBlankLinesAndQuotedNewlines() {
+        Room.inMemoryDatabaseBuilder(ctx,BillsteadDatabase::class.java).allowMainThreadQueries().build().withDatabase { db ->
+            val service = PortableBackupService(BillsteadRepository(db),QuotaManager(ctx.getSharedPreferences(uid(),0)))
+            val csv = "\uFEFF\r\n\"name\",\"address\"\r\n\r\nLee,\"A\n\nB\"\n  \nTaylor,East\n"
+            val result = service.importCsv(Ledger(),true,csv.byteInputStream())
+            assertEquals(listOf("Lee","Taylor"),result.clients.map { it.name })
+            assertEquals("A\n\nB",result.clients.first().address)
+        }
+    }
+
+    @Test fun printReservationAndCancellationKeepDraftUntilConfirmedArchive() {
+        Room.inMemoryDatabaseBuilder(ctx,BillsteadDatabase::class.java).allowMainThreadQueries().build().withDatabase { db ->
+            val repo = BillsteadRepository(db)
+            val q = QuotaManager(ctx.getSharedPreferences(uid(),0))
+            val entry = invoice()
+            val draft = entry.copy(doc=entry.doc.copy(draft=true))
+            repo.commit(Ledger(),Ledger(entries=listOf(draft)))
+            q.trackPrint("first",entry.doc.id,"one.pdf")
+            q.releasePrint("first")
+            assertTrue(repo.load().entries.single().doc.draft)
+            assertTrue(q.used.isEmpty())
+            repo.archive(entry.doc.id,byteArrayOf(1))
+            assertFalse(repo.load().entries.single().doc.draft)
+        }
+    }
+
     @Test fun TC_DAT_01_reopenDiskDatabaseWithUnfinishedDecimals() = runTest {
         val name = uid()
         fun open() = Room.databaseBuilder(ctx,BillsteadDatabase::class.java,name).allowMainThreadQueries().build()

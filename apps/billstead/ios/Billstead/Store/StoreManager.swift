@@ -5,12 +5,27 @@ import Observation
 @MainActor @Observable final class StoreManager {
     private let defaults: UserDefaults
     private(set) var product: Product?
-    private(set) var unlocked = false
+    private let fetchProduct: () async throws -> Product?
+    private let sync: () async throws -> Void
+    private(set) var loading = false
+    private(set) var failed = false
+    private var entitlementRevision = 0
+    private var appliedRevision = 0
+    private(set) var unlocked: Bool {
+        didSet { defaults.set(unlocked, forKey: "unlocked") }
+    }
     private(set) var busy = false
     private(set) var exported: Set<String>
-    var price: String { product?.displayPrice ?? "$19.99" }
+    var price: String? { product?.displayPrice }
     var used: Int { min(exported.count, 3) }
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         fetchProduct: @escaping () async throws -> Product? = {
+             try await Product.products(for: [AppConfig.productID]).first
+         },
+         sync: @escaping () async throws -> Void = { try await AppStore.sync() }) {
+        self.fetchProduct = fetchProduct
+        self.sync = sync
+        unlocked = defaults.bool(forKey: "unlocked")
         self.defaults = defaults
         exported = Set(defaults.stringArray(forKey: "exported") ?? [])
     }
@@ -34,16 +49,27 @@ import Observation
         }
     }
     func refresh() async {
+        entitlementRevision += 1
+        let revision = entitlementRevision
         var active = false
         for await event in Transaction.currentEntitlements {
             if case let .verified(t) = event, t.productID == AppConfig.productID, t.revocationDate == nil {
                 active = true
             }
         }
+        // A newer query may still be running when a restore finishes.
+        // Only a result already applied (or a verified purchase) supersedes this one.
+        guard revision > appliedRevision, !Task.isCancelled else { return }
+        appliedRevision = revision
         unlocked = active
     }
     func load() async {
-        if product == nil { product = try? await Product.products(for: [AppConfig.productID]).first }
+        guard product == nil, !loading else { return }
+        loading = true
+        failed = false
+        defer { loading = false }
+        product = try? await fetchProduct()
+        failed = product == nil
     }
     func purchase() async throws {
         guard !busy else { return }
@@ -54,6 +80,8 @@ import Observation
         switch try await product.purchase() {
         case .success(.verified(let transaction)):
             guard transaction.productID == AppConfig.productID, transaction.revocationDate == nil else { throw LedgerError.unavailable }
+            entitlementRevision += 1
+            appliedRevision = entitlementRevision
             unlocked = true
             await transaction.finish()
         case .userCancelled: return
@@ -61,12 +89,15 @@ import Observation
         default: throw LedgerError.unavailable
         }
     }
-    func restore() async throws {
-        guard !busy else { return }
+    @discardableResult
+    func restore() async throws -> Bool {
+        guard !busy else { return false }
         busy = true
         defer { busy = false }
-        try await AppStore.sync()
+        do { try await sync() }
+        catch StoreKitError.userCancelled { return false }
         await refresh()
         if !unlocked { throw LedgerError.missing }
+        return true
     }
 }

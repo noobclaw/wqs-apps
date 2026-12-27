@@ -46,8 +46,10 @@ struct SettingsView: View {
             }
             Section(tr("Backup & restore")) {
                 Button {
-                    do { file = try SharedFile(repo.backup(),name:"Billstead.zip") }
-                    catch { repo.problem = .storage }
+                    Task {
+                        do { file = try await repo.backupFile() }
+                        catch { repo.problem = .storage }
+                    }
                 } label: { Label(tr("Export ZIP"),systemImage:"archivebox") }
                 Button { if store.unlocked { importing = true } else { paywall = true } } label: {
                     Label(tr("Restore from ZIP"),systemImage:"arrow.counterclockwise")
@@ -82,7 +84,7 @@ struct SettingsView: View {
         }
         .sheet(isPresented:$policy) { PolicyView() }
         .sheet(isPresented:$paywall) { PaywallView() }
-        .sheet(item:$file) { ActivitySheet(item:$0.url) }
+        .sheet(item:$file) { ActivitySheet(file:$0) }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.zip]) { result in
             if case .success(let url) = result { restoreURL = url }
         }
@@ -90,10 +92,12 @@ struct SettingsView: View {
                             isPresented:Binding(get:{ restoreURL != nil },set:{ if !$0 { restoreURL = nil } }),
                             titleVisibility:.visible,presenting:restoreURL) { url in
             Button(tr("Restore from ZIP"),role:.destructive) {
-                do {
-                    try repo.restore(readExternal(url))
-                    store.includeHistory(Array(repo.data.exports.keys))
-                } catch { repo.problem = error as? LedgerError ?? .damaged }
+                Task {
+                    do {
+                        try await repo.restore(from:url)
+                        store.includeHistory(Array(repo.data.exports.keys))
+                    } catch { repo.problem = error as? LedgerError ?? .damaged }
+                }
             }
         }
     }
@@ -148,6 +152,11 @@ private struct ProfileView: View {
             }
     }
 }
+func logoSize(_ size: CGSize) -> CGSize {
+    let scale = min(1, 720 / max(1, max(size.width, size.height)))
+    return CGSize(width:size.width * scale, height:size.height * scale)
+}
+
 private struct LogoPicker: UIViewControllerRepresentable {
     var picked: (Data?) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(picked) }
@@ -167,7 +176,9 @@ private struct LogoPicker: UIViewControllerRepresentable {
             picker.dismiss(animated:true)
             guard let provider = results.first?.itemProvider else { return }
             provider.loadObject(ofClass:UIImage.self) { image,_ in
-                let data = (image as? UIImage)?.preparingThumbnail(of:CGSize(width:720,height:720))?.pngData()
+                let data = (image as? UIImage).flatMap { source in
+                    source.preparingThumbnail(of:logoSize(source.size))?.pngData()
+                }
                 DispatchQueue.main.async { self.picked(data) }
             }
         }

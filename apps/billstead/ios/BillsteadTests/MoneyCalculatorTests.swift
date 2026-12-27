@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import Billstead
 
 func testStore(_ owner: XCTestCase) -> DocumentStore {
@@ -7,6 +8,39 @@ func testStore(_ owner: XCTestCase) -> DocumentStore {
     return DocumentStore(root:url)
 }
 final class MoneyCalculatorTests: XCTestCase {
+    @MainActor func testFocusedItemBindingFollowsIDAndIgnoresLateWritesAfterDeletion() throws {
+        var document = DocumentStore.example()
+        let last = try XCTUnwrap(document.items.last)
+        let binding = Binding(get:{ document }, set:{ document = $0 }).itemBinding(for:last)
+        document.items.removeFirst()
+        binding.name.wrappedValue = "Moved"
+        XCTAssertEqual(document.items.first?.name,"Moved")
+        document.items.removeAll()
+        XCTAssertEqual(binding.wrappedValue.id,last.id)
+        binding.rate.wrappedValue = 999
+        XCTAssertTrue(document.items.isEmpty)
+        let replacement = LineItem(name:"New")
+        document.items.append(replacement)
+        binding.name.wrappedValue = "Late input"
+        XCTAssertEqual(document.items,[replacement])
+    }
+
+    func testIssueAndAmountEditingGuards() throws {
+        var d = DocumentStore.example()
+        XCTAssertTrue(d.canIssue)
+        XCTAssertTrue(d.canEditAmounts)
+        d.convertedTo = UUID()
+        XCTAssertFalse(d.canEditAmounts)
+        d.convertedTo = nil
+        d.kind = .receipt
+        XCTAssertFalse(d.canEditAmounts)
+        d.kind = .invoice
+        try d.record(PaymentRecord(amount:1))
+        XCTAssertFalse(d.canEditAmounts)
+        XCTAssertFalse(d.canIssue)
+        XCTAssertFalse(InvoiceDocument(number:"INV-1").canIssue)
+    }
+
     func testTC_FIN_01_roundingAndTax() throws {
         var d = DocumentStore.example()
         d.items = try [("33.33",3),("19.99",2),("0.10",7)].map {

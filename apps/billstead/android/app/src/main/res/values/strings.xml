@@ -108,4 +108,5 @@
     <string name="unlock">Unlock Billstead Forever</string>
     <string name="unlocked">Unlocked forever</string>
     <string name="unpaid">Unpaid</string>
+    <string name="restored">Purchases restored</string>
 </resources>

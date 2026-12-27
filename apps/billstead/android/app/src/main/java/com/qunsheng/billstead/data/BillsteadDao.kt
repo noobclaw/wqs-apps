@@ -5,6 +5,8 @@ import androidx.room.*
 @Dao
 interface BillsteadDao {
     @Query("SELECT * FROM documents ORDER BY rowid DESC") fun documents(): List<Document>
+    @Query("SELECT * FROM line_items WHERE doc = :id ORDER BY position") fun linesFor(id: String): List<Line>
+    @Query("UPDATE documents SET draft = 0 WHERE id = :id") fun issue(id: String)
     @Query("SELECT * FROM line_items ORDER BY position") fun lines(): List<Line>
     @Query("SELECT * FROM payments ORDER BY rowid") fun payments(): List<Payment>
     @Query("SELECT * FROM clients ORDER BY rowid") fun clients(): List<Client>

@@ -28,6 +28,18 @@ class MoneyCalculatorTest {
         }
     }
 
+    @Test fun blankAdjustmentsAreZeroAndTaxIsBounded() {
+        val e = invoice()
+        fun adjusted(rate: String, discount: String = "") = e.copy(doc=e.doc.copy(rate=rate,discount=discount))
+        assertTrue(adjusted("").valid())
+        assertEquals(e.totals,adjusted("").totals)
+        assertTrue(adjusted("100").valid())
+        assertFalse(adjusted("100.000001").valid())
+        assertFalse(adjusted("abc").valid())
+        assertFalse(adjusted("", "-1").valid())
+        assertFalse(invoice("").valid())
+    }
+
     @Test fun TC_FIN_01_exactLineDiscountTaxAndHalfUp() {
         val e = invoice()
         val lines = listOf("3" to "33.33","2" to "19.99","7" to "0.10").mapIndexed { i,(qty,price) ->

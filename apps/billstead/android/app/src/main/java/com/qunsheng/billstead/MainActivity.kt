@@ -14,6 +14,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { BillsteadApp(this,model) }
     }
+    override fun onStop() {
+        model.stopWatchingPrints()
+        super.onStop()
+    }
     override fun onResume() {
         super.onResume()
         model.resume(this)

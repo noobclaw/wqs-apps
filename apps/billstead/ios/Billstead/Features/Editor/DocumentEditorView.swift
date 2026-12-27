@@ -53,7 +53,7 @@ struct DocumentEditorView: View {
                             copy.items.append(item)
                             if repo.save(copy) { sheet = .item(item.id) }
                         } label: { Label(tr("Add item"),systemImage:"plus") }
-                    }.frame(minHeight:32)
+                    }.frame(minHeight:32).disabled(!d.canEditAmounts)
                     VStack(spacing:0) {
                         ForEach(d.items) { item in
                             Button { sheet = .item(item.id) } label: {
@@ -85,7 +85,7 @@ struct DocumentEditorView: View {
                                 }.foregroundStyle(Theme.ink)
                             }.monospacedDigit().font(.subheadline).padding(.vertical,10).contentShape(Rectangle())
                         }.accessibilityValue(d.totals.total.money(d.currency)).accessibilityIdentifier("edit.tax")
-                    }.panel()
+                    }.panel().disabled(!d.canEditAmounts)
                     Button { openPreview(d, gated:false) } label: {
                         VStack(spacing:8) {
                             HStack {
@@ -132,6 +132,13 @@ struct DocumentEditorView: View {
             .scrollDismissesKeyboard(.interactively).background(Theme.canvas).navigationTitle(d.number)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if d.canIssue {
+                    Button(tr("Issue")) {
+                        var issued = d
+                        issued.draft = false
+                        repo.save(issued)
+                    }.accessibilityIdentifier("edit.issue")
+                }
                 Button { openPreview(d,gated:true) } label: { Image(systemName:"square.and.arrow.up") }.accessibilityLabel(tr("Share"))
             }
             .safeAreaInset(edge:.bottom) {
@@ -142,8 +149,12 @@ struct DocumentEditorView: View {
             .task(id:d) {
                 if !AppConfig.testing { try? await Task.sleep(for:.milliseconds(160)) }
                 guard !Task.isCancelled else { return }
-                thumbnail = (try? PDFInvoiceRenderer.render(d,profile:repo.data.profile))
-                    .flatMap { PDFDocument(data:$0)?.page(at:0)?.thumbnail(of:d.paper.size,for:.mediaBox) }
+                let profile = repo.data.profile
+                let image = try? await Artwork.render {
+                    let data = try PDFInvoiceRenderer.render(d,profile:profile)
+                    return PDFDocument(data:data)?.page(at:0)?.thumbnail(of:d.paper.size,for:.mediaBox)
+                }
+                if !Task.isCancelled { thumbnail = image }
             }
             .sheet(item:$sheet,onDismiss:{
                 if resumeExport && store.unlocked { sheet = .preview }
@@ -169,6 +180,21 @@ struct DocumentEditorView: View {
     }
 }
 
+extension Binding where Value == InvoiceDocument {
+    // SwiftUI may read or write a focused field again while its sheet is dismissing.
+    func itemBinding(for item: LineItem) -> Binding<LineItem> {
+        Binding<LineItem>(get: {
+            wrappedValue.items.first { $0.id == item.id } ?? item
+        }, set: { value in
+            var current = wrappedValue
+            guard current.canEditAmounts, value.id == item.id,
+                  let index = current.items.firstIndex(where: { $0.id == item.id }) else { return }
+            current.items[index] = value
+            wrappedValue = current
+        })
+    }
+}
+
 private struct EditorForm: View {
     @Binding var document: InvoiceDocument
     let selection: EditorSheet
@@ -188,24 +214,30 @@ private struct EditorForm: View {
                 case .dates:
                     DatePicker(tr("Issued"),selection:$document.issued,displayedComponents:.date)
                     if document.kind != .receipt { DatePicker(tr("Due date"),selection:$document.due,displayedComponents:.date) }
-                    CurrencyPicker(code:$document.currency).disabled(!document.payments.isEmpty)
+                    CurrencyPicker(code:$document.currency).disabled(!document.canEditAmounts)
                 case .item(let id):
-                    if let i = document.items.firstIndex(where: { $0.id == id }) {
-                        TextField(tr("Description"),text:$document.items[i].name).accessibilityIdentifier("item.name")
-                        NumberField(title:"Quantity",value:$document.items[i].quantity,scale:4)
-                        NumberField(title:"Rate",value:$document.items[i].rate)
-                        TextField(tr("Unit"),text:$document.items[i].unit)
-                        Button(tr("Delete"),role:.destructive) { document.items.remove(at:i); dismiss() }
+                    if document.canEditAmounts, let item = document.items.first(where: { $0.id == id }) {
+                        let value = $document.itemBinding(for:item)
+                        TextField(tr("Description"),text:value.name).accessibilityIdentifier("item.name")
+                        NumberField(title:"Quantity",value:value.quantity,scale:4)
+                        NumberField(title:"Rate",value:value.rate)
+                        TextField(tr("Unit"),text:value.unit)
+                        Button(tr("Delete"),role:.destructive) {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                            to:nil, from:nil, for:nil)
+                            if document.canEditAmounts { document.items.removeAll { $0.id == id } }
+                            dismiss()
+                        }.accessibilityIdentifier("item.delete")
                         Section(tr("Items")) {
                             ForEach(repo.data.catalog) { c in
                                 Button(c.name) {
-                                    document.items[i] = LineItem(id:id,name:c.name,rate:c.rate,unit:c.unit)
+                                    value.wrappedValue = LineItem(id:id,name:c.name,rate:c.rate,unit:c.unit)
                                     dismiss()
                                 }
                             }
                         }
                     }
-                case .adjustments:
+                case .adjustments where document.canEditAmounts:
                     Picker(tr("Discount"),selection:$document.discountKind) {
                         ForEach(DiscountKind.allCases,id:\.self) { Text(tr($0.rawValue)).tag($0) }
                     }

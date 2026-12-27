@@ -6,6 +6,7 @@ import Observation
     private let root: URL
     private var index: URL { root.appendingPathComponent("ledger.json") }
     private var locked = false
+    private(set) var transferring = false
     var problem: LedgerError?
     private let fs = FileManager.default
 
@@ -18,20 +19,27 @@ import Observation
             }
         } catch { locked = true; problem = .damaged }
     }
-    private func blob(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".pdf") }
-    private func commit(_ next: LedgerData, blobs: [UUID: Data] = [:], restoring: Bool = false) throws {
-        guard !locked || restoring else { throw LedgerError.damaged }
-        let retired = Set(data.exports.values).subtracting(next.exports.values)
+    private static func blob(_ id: UUID, in root: URL) -> URL {
+        root.appendingPathComponent(id.uuidString + ".pdf")
+    }
+
+    private static func persist(_ next: LedgerData, blobs: [UUID: Data], retiring old: Set<UUID>, in root: URL) throws {
+        let fs = FileManager.default
         do {
-            for (id, bytes) in blobs { try bytes.write(to: blob(id), options: .atomic) }
-            try JSONEncoder().encode(next).write(to: index, options: .atomic)
+            for (id, bytes) in blobs { try bytes.write(to:blob(id,in:root), options:.atomic) }
+            try JSONEncoder().encode(next).write(to:root.appendingPathComponent("ledger.json"), options:.atomic)
         } catch {
-            for id in blobs.keys { try? fs.removeItem(at: blob(id)) }
+            for id in blobs.keys { try? fs.removeItem(at:blob(id,in:root)) }
             throw LedgerError.storage
         }
+        for id in old.subtracting(next.exports.values) { try? fs.removeItem(at:blob(id,in:root)) }
+    }
+
+    private func commit(_ next: LedgerData, blobs: [UUID: Data] = [:], restoring: Bool = false) throws {
+        guard !transferring, !locked || restoring else { throw LedgerError.damaged }
+        try Self.persist(next, blobs:blobs, retiring:Set(data.exports.values), in:root)
         data = next
         locked = false
-        for id in retired { try? fs.removeItem(at: blob(id)) }
     }
     @discardableResult
     func update(_ edit: (inout LedgerData) throws -> Void) -> Bool {
@@ -126,9 +134,36 @@ import Observation
         next.exports[document.id.uuidString] = ref
         try commit(next, blobs: [ref: pdf])
     }
-    func backup() throws -> Data {
-        try PortableBackupService.archive(data) { try Data(contentsOf: blob($0)) }
+    private static func archive(_ snapshot: LedgerData, in root: URL) throws -> Data {
+        try PortableBackupService.archive(snapshot) { try Data(contentsOf:blob($0,in:root)) }
     }
+    func backup() throws -> Data {
+        try Self.archive(data,in:root)
+    }
+    @MainActor func backupFile() async throws -> SharedFile {
+        guard !transferring else { throw LedgerError.storage }
+        transferring = true
+        defer { transferring = false }
+        let snapshot = data, folder = root
+        return try await Task.detached(priority:.userInitiated) {
+            try SharedFile(DocumentStore.archive(snapshot,in:folder),name:"Billstead.zip")
+        }.value
+    }
+
+    @MainActor func restore(from url: URL) async throws {
+        guard !transferring else { throw LedgerError.storage }
+        transferring = true
+        defer { transferring = false }
+        let folder = root, old = Set(data.exports.values)
+        let restored = try await Task.detached(priority:.userInitiated) {
+            let (next, blobs) = try PortableBackupService.restore(readExternal(url))
+            try DocumentStore.persist(next, blobs:blobs, retiring:old, in:folder)
+            return next
+        }.value
+        data = restored
+        locked = false
+    }
+
     func restore(_ bytes: Data) throws {
         let (next, blobs) = try PortableBackupService.restore(bytes)
         try commit(next, blobs: blobs, restoring: true)

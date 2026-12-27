@@ -77,6 +77,9 @@ struct InvoiceDocument: Identifiable, Codable, Equatable {
     var totals: Totals { MoneyCalculator.calculate(self) }
     var status: DocumentStatus { MoneyCalculator.status(self) }
 
+    var canEditAmounts: Bool { payments.isEmpty && kind != .receipt && convertedTo == nil }
+    var canIssue: Bool { draft && (try? validate()) != nil }
+
     func validate() throws {
         guard !client.name.blank, !number.blank, !items.isEmpty, items.allSatisfy({
             !$0.name.blank && $0.quantity > 0 && $0.rate >= 0

@@ -54,7 +54,7 @@ struct DirectoryView: View {
                 } label: { Image(systemName:"plus") }.accessibilityLabel(tr(clients ? "Add client" : "Add item"))
             }
             .sheet(isPresented:$paywall) { PaywallView() }
-            .sheet(item:$file) { ActivitySheet(item:$0.url) }
+            .sheet(item:$file) { ActivitySheet(file:$0) }
             .sheet(item:$entry) { value in
                 EntryForm(value:value,clients:clients) { edited in
                     repo.update { ledger in

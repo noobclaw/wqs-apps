@@ -1,6 +1,12 @@
 package com.qunsheng.billstead
 
 import android.content.Context
+import android.os.Looper
+import com.android.billingclient.api.BillingClient.BillingResponseCode
+import com.android.billingclient.api.BillingResult
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.LooperMode
+import java.util.concurrent.FutureTask
 import androidx.test.core.app.ApplicationProvider
 import com.android.billingclient.api.Purchase
 import com.qunsheng.billstead.billing.BillingManager
@@ -42,6 +48,26 @@ class QuotaAndReviewTest {
         assertEquals(3,QuotaManager(prefs).used.size)
     }
 
+    @Test fun concurrentPrintsReserveOncePerDocumentAndReleaseIndependently() {
+        prefs.edit().clear().commit()
+        val q = QuotaManager(prefs)
+        q.complete("exported")
+        q.trackPrint("blocked","a","one.pdf")
+        q.trackPrint("retry","a","two.pdf")
+        assertTrue(q.allowed("b",false))
+        q.trackPrint("queued","b","three.pdf")
+        assertEquals(3,QuotaManager(prefs).pendingPrints().size)
+        assertFalse(q.allowed("c",false))
+        assertTrue(q.allowed("a",false))
+        q.releasePrint("queued")
+        assertTrue(q.allowed("c",false))
+        assertEquals(setOf("exported"),q.used)
+        q.complete("a")
+        q.releasePrint("retry")
+        assertEquals("blocked",q.pendingPrints().single().job)
+        assertTrue(q.allowed("b",false))
+    }
+
     @Test fun TC_IAP_02_ownedInventoryPersistsAndRestoresWithoutGrantingPending() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val play = ctx.getSharedPreferences("play",0)
@@ -63,6 +89,59 @@ class QuotaAndReviewTest {
         assertTrue(reopened.pro)
         reopened.close()
         play.edit().clear().commit()
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    fun backgroundBillingCallbacksWaitForMainAndIgnoreStaleResponses() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        ctx.getSharedPreferences("play",0).edit().clear().commit()
+        val main = Looper.getMainLooper()
+        val notices = mutableListOf<Int>()
+        val manager = BillingManager(ctx) {
+            assertSame(main, Looper.myLooper())
+            notices += it
+        }
+        fun worker(action: () -> Unit) {
+            val work = FutureTask<Unit> { action() }
+            Thread(work).start()
+            work.get()
+        }
+        val ok = BillingResult.newBuilder().setResponseCode(BillingResponseCode.OK).build()
+        val error = BillingResult.newBuilder().setResponseCode(BillingResponseCode.ERROR).build()
+        val owned = Purchase(
+            """{"productId":"${AppConfig.PRODUCT}","purchaseState":0,"acknowledged":true,"purchaseToken":"unit"}""", "")
+        val products = manager.productListener()
+        val restore = manager.inventoryListener(true)
+        worker {
+            products.onProductDetailsResponse(error, mutableListOf())
+            restore.onQueryPurchasesResponse(ok, mutableListOf(owned))
+            manager.onAcknowledged(error)
+            manager.onPurchasesUpdated(error,null)
+        }
+        assertTrue(manager.loading)
+        assertNull(manager.price)
+        assertFalse(manager.pro)
+        assertTrue(notices.isEmpty())
+        shadowOf(main).idle()
+        assertFalse(manager.loading)
+        assertTrue(manager.pro)
+        assertEquals(listOf(R.string.restored,R.string.store_error,R.string.store_error),notices)
+        worker {
+            manager.onBillingServiceDisconnected()
+            restore.onQueryPurchasesResponse(ok, mutableListOf())
+        }
+        assertFalse(manager.loading)
+        shadowOf(main).idle()
+        assertTrue(manager.loading)
+        assertTrue(manager.pro)
+        worker { manager.onBillingSetupFinished(error) }
+        assertTrue(manager.loading)
+        shadowOf(main).idle()
+        assertFalse(manager.loading)
+        manager.close()
+        worker { manager.onAcknowledged(error) }
+        shadowOf(main).idle()
+        assertEquals(3, notices.size)
     }
 
     @Test fun TC_REV_01_guardsAndCooldown() {

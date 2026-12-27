@@ -2,6 +2,19 @@ import UIKit
 import PDFKit
 
 enum Artwork {
+    @MainActor static func render<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        let code = LanguageManager.shared.code
+        let task = Task.detached(priority:.userInitiated) {
+            try Task.checkCancellation()
+            return try LanguageManager.$renderingCode.withValue(code) { try work() }
+        }
+        return try await withTaskCancellationHandler {
+            let result = try await task.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: { task.cancel() }
+    }
+
     static let ink = UIColor(rgb: 0x12171D), teal = UIColor(rgb: 0x0F5E70), gray = UIColor(rgb: 0x5B6570)
     static func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ font: UIFont,
                      _ color: UIColor = ink, right: Bool = false) {
@@ -48,55 +61,133 @@ enum PDFInvoiceRenderer {
                 UIColor(rgb: 0xE3DFD7).setFill()
                 UIRectFill(CGRect(x: 40, y: y, width: w-80, height: 0.7))
             }
-            func begin(table: Bool) {
+            let bottom = h - 54
+            let left: CGFloat = profile.logo == nil ? 40 : 98
+            var tableVisible = false
+            func begin() {
                 context.beginPage()
                 page += 1
-                var left: CGFloat = 40
+                tableVisible = false
                 if let logo = profile.logo.flatMap({ UIImage(data: $0) }) {
                     let scale = 48 / max(1, max(logo.size.width,logo.size.height))
                     logo.draw(in: CGRect(x: 40, y: 34, width: logo.size.width*scale, height: logo.size.height*scale))
-                    left += 58
                 }
                 line(profile.name, left, 32, w-left-240, Theme.printFont(23), Artwork.ink, false)
-                line(profile.address, left, 65, w-left-230, label, Artwork.gray, false)
                 line(tr(d.kind.rawValue), w-220, 30, 180, Theme.printFont(26), Artwork.teal, true)
                 line(d.number, w-220, 65, 180, number, Artwork.ink, true)
-                y = 92
-                rule()
-                line(tr("Bill to").uppercased(), 40, 102, 250, label, Artwork.gray, false)
-                line(d.client.name, 40, 119, w-310, .boldSystemFont(ofSize: 14), Artwork.ink, false)
-                line([d.client.address,d.client.email].filter { !$0.blank }.joined(separator: " · "), 40, 140, w-310, label, Artwork.gray, false)
-                line(tr("Issued"), w-257, 102, 101, label, Artwork.gray, false)
-                line(d.issued.stamp(year: true), w-150, 102, 110, number, Artwork.ink, true)
-                if d.kind != .receipt {
-                    line(tr("Due date"), w-257, 120, 101, label, Artwork.gray, false)
-                    line(d.due.stamp(year: true), w-150, 120, 110, number, Artwork.ink, true)
-                }
-                if let source = d.source { line(source, w-257, 140, 217, label, Artwork.gray, true) }
                 line(d.number, 40, h-34, 220, label, Artwork.gray, false)
                 line("\(page)", w-95, h-34, 55, number, Artwork.gray, true)
-                y = 168
-                if table {
-                    Artwork.teal.setFill()
-                    UIRectFill(CGRect(x: 40, y: y, width: w-80, height: 28))
-                    line(tr("Description"), 48, y+7, w-360, label, .white, false)
-                    line(tr("Quantity"), w-304, y+7, 62, label, .white, true)
-                    line(tr("Rate"), w-235, y+7, 85, label, .white, true)
-                    line(tr("Amount"), w-142, y+7, 94, label, .white, true)
-                    y += 28
+                y = 92
+            }
+            func tableHeader() {
+                Artwork.teal.setFill()
+                UIRectFill(CGRect(x: 40, y: y, width: w-80, height: 28))
+                line(tr("Description"), 48, y+7, w-360, label, .white, false)
+                line(tr("Quantity"), w-304, y+7, 62, label, .white, true)
+                line(tr("Rate"), w-235, y+7, 85, label, .white, true)
+                line(tr("Amount"), w-142, y+7, 94, label, .white, true)
+                y += 28
+                tableVisible = true
+            }
+
+            func flow(_ text: String, x: CGFloat, width: CGFloat, item: LineItem? = nil) {
+                guard !text.blank else { return }
+                let value = NSAttributedString(string:text, attributes:[
+                    .font:label, .foregroundColor:item == nil ? Artwork.gray : Artwork.ink
+                ])
+                let limit = CGSize(width:width, height:.greatestFiniteMagnitude)
+                let padding: CGFloat = item == nil ? 0 : 9
+                var first = true
+                func measure(_ part: NSAttributedString) -> CGFloat {
+                    let bounds = part.boundingRect(with:limit, options:[.usesLineFragmentOrigin, .usesFontLeading], context:nil)
+                    return max(ceil(label.lineHeight), ceil(bounds.height))
+                }
+                func draw(_ part: NSAttributedString, height: CGFloat) {
+                    let rowHeight = max(item == nil ? 0 : 34, height + padding * 2)
+                    let header: CGFloat = item != nil && !tableVisible ? 28 : 0
+                    if y + header + rowHeight > bottom { begin() }
+                    if let item {
+                        if !tableVisible { tableHeader() }
+                        if first {
+                            line(item.quantity.digits + " " + item.unit, w-304, y+9, 62, number, Artwork.ink, true)
+                            line(item.rate.money(d.currency), w-235, y+9, 85, number, Artwork.ink, true)
+                            line(item.amount.money(d.currency), w-142, y+9, 94, number, Artwork.ink, true)
+                        }
+                    }
+                    part.draw(with:CGRect(x:x, y:y+padding, width:width, height:height),
+                              options:[.usesLineFragmentOrigin, .usesFontLeading], context:nil)
+                    y += rowHeight
+                    first = false
+                }
+
+                // Keep ordinary rows together. For a block taller than a page,
+                // split only at the actual line breaks chosen by TextKit.
+                let capacity = bottom - 92 - (item == nil ? 0 : 28 + 2 * padding)
+                let height = measure(value)
+                if height <= capacity {
+                    draw(value, height:height)
+                } else {
+                    let storage = NSTextStorage(attributedString:value)
+                    let layout = NSLayoutManager()
+                    let container = NSTextContainer(size:limit)
+                    container.lineFragmentPadding = 0
+                    storage.addLayoutManager(layout)
+                    layout.addTextContainer(container)
+                    var offsets = [Int]()
+                    layout.enumerateLineFragments(forGlyphRange:layout.glyphRange(for:container)) { _, _, _, glyphs, _ in
+                        offsets.append(layout.characterIndexForGlyph(at:glyphs.location))
+                    }
+                    offsets.append(value.length)
+                    var start = 0
+                    while start + 1 < offsets.count {
+                        let header: CGFloat = item != nil && !tableVisible ? 28 : 0
+                        let remaining = bottom - y - 2 * padding - header
+                        let available = remaining >= 2 * label.lineHeight ? remaining : capacity
+                        func fragment(to end: Int) -> NSAttributedString {
+                            value.attributedSubstring(from:NSRange(location:offsets[start], length:offsets[end]-offsets[start]))
+                        }
+                        // TextKit and NSString drawing can round line heights differently.
+                        // Fit whole lines using the same measurement used for drawing.
+                        var low = start + 1
+                        var high = min(offsets.count - 1, start + Int(ceil(available / label.lineHeight)))
+                        while low < high {
+                            let mid = (low + high + 1) / 2
+                            if measure(fragment(to:mid)) <= available { low = mid }
+                            else { high = mid - 1 }
+                        }
+                        let part = fragment(to:low)
+                        draw(part, height:measure(part))
+                        start = low
+                    }
                 }
             }
-            begin(table: true)
+
+            begin()
+            y = 65
+            flow(profile.address, x:left, width:w-left-230)
+            y = max(92, y + 10)
+            if y + 75 > bottom { begin() }
+            rule()
+            y += 10
+            line(tr("Bill to").uppercased(), 40, y, 250, label, Artwork.gray, false)
+            line(d.client.name, 40, y+17, w-310, .boldSystemFont(ofSize:14), Artwork.ink, false)
+            line(tr("Issued"), w-257, y, 101, label, Artwork.gray, false)
+            line(d.issued.stamp(year:true), w-150, y, 110, number, Artwork.ink, true)
+            if d.kind != .receipt {
+                line(tr("Due date"), w-257, y+18, 101, label, Artwork.gray, false)
+                line(d.due.stamp(year:true), w-150, y+18, 110, number, Artwork.ink, true)
+            }
+            if let source = d.source { line(source, w-257, y+38, 217, label, Artwork.gray, true) }
+            y += 38
+            let addressTop = y, addressPage = page
+            flow([d.client.address,d.client.email].filter { !$0.blank }.joined(separator:"\n"), x:40, width:w-310)
+            if page == addressPage { y = max(y, addressTop + 16) }
+            y += 12
             for item in d.items {
-                if y + 34 > h-54 { begin(table: true) }
-                line(item.name, 48, y+9, w-360, label, Artwork.ink, false)
-                line(item.quantity.digits + " " + item.unit, w-304, y+9, 62, number, Artwork.ink, true)
-                line(item.rate.money(d.currency), w-235, y+9, 85, number, Artwork.ink, true)
-                line(item.amount.money(d.currency), w-142, y+9, 94, number, Artwork.ink, true)
-                y += 34
+                flow(item.name, x:48, width:w-360, item:item)
                 rule()
             }
-            if y + (d.signature.isEmpty ? 168 : 264) > h-54 { begin(table: false) }
+            if y + (d.signature.isEmpty ? 168 : 264) > bottom { begin() }
             y += 12
             let t = d.totals
             func row(_ key: String, _ amount: Decimal, highlight: Bool = false) {
@@ -115,19 +206,11 @@ enum PDFInvoiceRenderer {
                 row(tr("Balance due"), t.balanceDue)
             }
             for note in [d.notes,d.terms] where !note.blank {
-                var remainder = note[...]
-                while !remainder.isEmpty {
-                    if y + 17 > h-54 { begin(table: false) }
-                    let segment = remainder.prefix(while: { !$0.isNewline }).prefix(74)
-                    line(String(segment), 40, y, w-80, label, Artwork.gray, false)
-                    remainder = remainder.dropFirst(segment.count)
-                    if remainder.first?.isNewline == true { remainder = remainder.dropFirst() }
-                    y += 17
-                }
+                flow(note, x:40, width:w-80)
                 y += 8
             }
             if !d.signature.isEmpty {
-                if y + 96 > h-54 { begin(table: false) }
+                if y + 96 > bottom { begin() }
                 Artwork.signature(d.signature, frame: CGRect(x: 40, y: y, width: 165, height: 75))
                 line(tr("Signature"), 40, y+76, 165, label, Artwork.gray, false)
             }

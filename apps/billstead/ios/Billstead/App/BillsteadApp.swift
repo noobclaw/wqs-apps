@@ -8,6 +8,7 @@ struct BillsteadApp: App {
     @State private var reviews: ReviewPromptManager
     @Environment(\.scenePhase) private var phase
     init() {
+        Task.detached(priority:.utility) { SharedFile.pruneStale() }
         let test = AppConfig.testing
         let defaults = test ? UserDefaults(suiteName: "Billstead.UITests")! : UserDefaults.standard
         if test {
@@ -33,6 +34,7 @@ struct BillsteadApp: App {
             RootView()
                 .environment(repository).environment(language).environment(purchases).environment(reviews)
                 .environment(\.locale, language.locale).preferredColorScheme(appearance).tint(Theme.accent)
+                .task { await purchases.load() }
                 .task { if !AppConfig.testing { await purchases.listen() } }
                 .task(id: phase) { if phase == .active && !AppConfig.testing { await purchases.refresh() } }
         }

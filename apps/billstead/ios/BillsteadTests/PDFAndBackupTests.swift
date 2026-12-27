@@ -4,6 +4,62 @@ import UIKit
 @testable import Billstead
 
 final class PDFAndBackupTests: XCTestCase {
+    func testMultilineBlocksFlowAcrossPagesWithItemHeadersOnly() throws {
+        var d = DocumentStore.example()
+        d.client.address = "Client Street\nClient Suite"
+        let profile = BusinessProfile(name:"Studio",address:"Business Road\nBusiness Floor")
+        d.items = [LineItem(name:String(repeating:"Installation and assembly\n",count:100) + "LastItemLine",rate:85)]
+        d.notes = String(repeating:"Payment instructions and delivery details\n",count:120) + "LastNoteLine"
+        d.terms = "TermsStart\nTermsEnd"
+        for paper in PaperSize.allCases {
+            d.paper = paper
+            let data = try PDFInvoiceRenderer.render(d,profile:profile)
+            let pdf = try XCTUnwrap(PDFDocument(data:data))
+            XCTAssertGreaterThan(pdf.pageCount,4)
+            let text = try XCTUnwrap(pdf.string)
+            for marker in ["Client Street","Client Suite","Business Road","Business Floor",
+                           "LastItemLine","LastNoteLine","TermsStart","TermsEnd"] {
+                XCTAssertTrue(text.contains(marker),marker)
+            }
+            XCTAssertEqual(text.components(separatedBy:"Installation and assembly").count-1,100)
+            XCTAssertEqual(text.components(separatedBy:"Payment instructions and delivery details").count-1,120)
+            let last = try XCTUnwrap(pdf.page(at:pdf.pageCount-1)?.string)
+            XCTAssertFalse(last.contains(tr("Description")))
+        }
+    }
+
+    @MainActor func testBackgroundBackupRestoreRollbackAndSharedFileCleanup() async throws {
+        let source = testStore(self), target = testStore(self)
+        source.seed()
+        let file = try await source.backupFile()
+        defer { file.remove() }
+        try await target.restore(from:file.url)
+        XCTAssertEqual(target.data,source.data)
+        XCTAssertFalse(target.transferring)
+        try Data([1,2,3]).write(to:file.url)
+        do {
+            try await target.restore(from:file.url)
+            XCTFail("Corrupt ZIP accepted")
+        } catch { XCTAssertEqual(error as? LedgerError,.damaged) }
+        XCTAssertFalse(target.transferring)
+        XCTAssertEqual(target.data,source.data)
+        let directory = file.url.deletingLastPathComponent()
+        file.remove()
+        XCTAssertFalse(FileManager.default.fileExists(atPath:directory.path))
+        let stale = try SharedFile(Data(),name:"old.csv")
+        defer { stale.remove() }
+        try FileManager.default.setAttributes([.modificationDate:Date().addingTimeInterval(-172800)],
+                                              ofItemAtPath:stale.url.deletingLastPathComponent().path)
+        SharedFile.pruneStale()
+        XCTAssertFalse(FileManager.default.fileExists(atPath:stale.url.path))
+    }
+
+    func testLogoFitPreservesBothOrientationsAndSmallImages() {
+        XCTAssertEqual(logoSize(CGSize(width:1440,height:360)),CGSize(width:720,height:180))
+        XCTAssertEqual(logoSize(CGSize(width:500,height:1000)),CGSize(width:360,height:720))
+        XCTAssertEqual(logoSize(CGSize(width:170,height:54)),CGSize(width:170,height:54))
+    }
+
     func testTC_PDF_01_vectorPagesAndText() throws {
         let logo = UIGraphicsImageRenderer(size:CGSize(width:96,height:96)).image { ctx in
             UIColor.systemTeal.setFill()

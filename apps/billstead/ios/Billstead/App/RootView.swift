@@ -22,6 +22,8 @@ struct RootView: View {
                     }
                 }
         }
+        .disabled(repo.transferring)
+        .overlay { if repo.transferring { ProgressView() } }
         .report($repo.problem)
         .onChange(of: repo.problem) { _, error in if error != nil { review.suppress() } }
         .sheet(isPresented: $review.showing, onDismiss: {

@@ -108,4 +108,5 @@
     <string name="unlock">永久解鎖 Billstead</string>
     <string name="unlocked">已永久解鎖</string>
     <string name="unpaid">未付</string>
+    <string name="restored">已恢復購買項目</string>
 </resources>

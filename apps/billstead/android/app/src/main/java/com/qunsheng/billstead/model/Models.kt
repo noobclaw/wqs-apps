@@ -30,7 +30,8 @@ data class Entry(val doc: Document, val lines: List<Line>, val payments: List<Pa
     fun valid(): Boolean = doc.client.isNotBlank() && currencyValid(doc.currency) &&
         lines.isNotEmpty() && lines.all { it.description.isNotBlank() && it.price.decimalValid() &&
             it.quantity.decimalValid() && it.quantity.decimal().signum() > 0 } &&
-        doc.rate.decimalValid() && doc.discount.decimalValid() &&
+        (doc.rate.isEmpty() || doc.rate.decimalValid()) && doc.rate.decimal() <= BigDecimal("100") &&
+        (doc.discount.isEmpty() || doc.discount.decimalValid()) &&
         doc.discount.decimal() <= (if (doc.discountKind == DiscountKind.PERCENT) BigDecimal("100") else totals.subtotal) &&
         totals.total.signum() > 0 && totals.balance.signum() >= 0 &&
         LocalDate.parse(doc.issued) <= LocalDate.parse(doc.due)

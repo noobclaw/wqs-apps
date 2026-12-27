@@ -44,6 +44,7 @@ final class ShareAndLocalizationTests: XCTestCase {
     }
     func testTC_SET_01_identityAndPermissions() throws {
         let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        XCTAssertEqual(info["AppStoreID"] as? String,"6852371927")
         XCTAssertEqual(Bundle.main.bundleIdentifier,"com.qunsheng.billstead")
         XCTAssertEqual(AppConfig.privacyPolicyURL.absoluteString,"https://bigpump.cc/privacy/")
         XCTAssertEqual(AppConfig.supportEmail,"lineascription@gmail.com")

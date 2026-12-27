@@ -68,7 +68,6 @@ fun PdfPreviewDialog(activity: Activity, vm: BillsteadModel, entry: Entry) {
                 }
                 finishExport(ctx,d.id,pdf)
             }) {
-                vm.issue(entry)
                 vm.notice(R.string.saved)
                 vm.checkReview(activity)
             }
@@ -94,18 +93,14 @@ fun PdfPreviewDialog(activity: Activity, vm: BillsteadModel, entry: Entry) {
                 Action(s(R.string.save),Modifier.weight(1f),true) { vm.safe { save.launch(d.number+".pdf") } }
                 Action(s(R.string.print),Modifier.weight(1f),true) {
                     vm.safe {
-                        check(!vm.prefs.contains("print"))
                         val job = printPdf(activity,pdf,d.paper,d.number)
-                        vm.prefs.edit().putString("print",job.id.toString()).putString("printDoc",d.id)
-                            .putString("printFile",pdf.name).apply()
-                        vm.issue(entry)
+                        vm.quota.trackPrint(job.id.toString(), d.id, pdf.name)
                         vm.watchPrint(activity)
                     }
                 }
                 Action(s(R.string.share),Modifier.weight(1f)) {
                     vm.safe {
                         activity.startActivity(shareIntent(ctx,pdf,"application/pdf",d.id))
-                        vm.issue(entry)
                     }
                 }
             }

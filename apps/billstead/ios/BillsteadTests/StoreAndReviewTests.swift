@@ -34,13 +34,51 @@ final class StoreAndReviewTests: XCTestCase {
         XCTAssertFalse(relaunch.finishExport(documents[3].id,success:true))
         XCTAssertFalse(relaunch.unlocked)
     }
+    @MainActor func testNoFallbackPriceAndRetryAfterFailedLookup() async throws {
+        let session = try SKTestSession(configurationFileNamed:"Billstead")
+        session.resetToDefaultState()
+        var attempts = 0
+        let store = StoreManager(defaults:isolatedDefaults(), fetchProduct: {
+            attempts += 1
+            if attempts == 1 { return nil }
+            return try await Product.products(for:[AppConfig.productID]).first
+        })
+        XCTAssertNil(store.price)
+        await store.load()
+        XCTAssertNil(store.price)
+        XCTAssertTrue(store.failed)
+        XCTAssertFalse(store.loading)
+        await store.load()
+        XCTAssertEqual(store.price,try XCTUnwrap(store.product).displayPrice)
+        XCTAssertFalse(store.failed)
+        XCTAssertFalse(store.loading)
+        await store.load()
+        XCTAssertEqual(attempts,2)
+    }
+
+    @MainActor func testCancelledRestoreIsSilentAndCachedEntitlementIsReconciled() async throws {
+        let session = try SKTestSession(configurationFileNamed:"Billstead")
+        session.clearTransactions()
+        let defaults = isolatedDefaults()
+        defaults.set(true,forKey:"unlocked")
+        let store = StoreManager(defaults:defaults, sync:{ throw StoreKitError.userCancelled })
+        XCTAssertTrue(store.unlocked)
+        let restored = try await store.restore()
+        XCTAssertFalse(restored)
+        XCTAssertFalse(store.busy)
+        await store.refresh()
+        XCTAssertFalse(store.unlocked)
+        XCTAssertFalse(StoreManager(defaults:defaults).unlocked)
+    }
+
     @MainActor func testTC_IAP_02_purchaseRestartRestore() async throws {
         let session = try SKTestSession(configurationFileNamed:"Billstead")
         session.resetToDefaultState()
         session.disableDialogs = true
         session.clearTransactions()
         defer { session.clearTransactions() }
-        let store = StoreManager(defaults:isolatedDefaults())
+        let defaults = isolatedDefaults()
+        let store = StoreManager(defaults:defaults)
         let fourth = UUID()
         for _ in 1...3 { store.finishExport(UUID(),success:true) }
         XCTAssertFalse(store.allows(fourth))
@@ -51,6 +89,7 @@ final class StoreAndReviewTests: XCTestCase {
         try await store.purchase()
         XCTAssertTrue(store.unlocked)
         XCTAssertTrue(store.allows(fourth))
+        XCTAssertTrue(StoreManager(defaults:defaults).unlocked)
         let restarted = StoreManager(defaults:isolatedDefaults())
         await restarted.refresh()
         XCTAssertTrue(restarted.unlocked)

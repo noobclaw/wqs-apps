@@ -108,4 +108,5 @@
     <string name="unlock">Débloquer Billstead à vie</string>
     <string name="unlocked">Débloqué à vie</string>
     <string name="unpaid">Impayé</string>
+    <string name="restored">Achats restaurés</string>
 </resources>

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.print.PrintManager
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
@@ -22,6 +24,7 @@ import kotlinx.coroutines.*
 enum class Screen { HOME, EDIT, SETTINGS, DIRECTORY, SHARE, PROFILE, LICENSE }
 
 class BillsteadModel(val app: Application) : AndroidViewModel(app) {
+    private val main = Handler(Looper.getMainLooper())
     val prefs = app.getSharedPreferences("ledger",0)
     val quota = QuotaManager(prefs)
     val review = ReviewPromptManager(prefs)
@@ -45,12 +48,21 @@ class BillsteadModel(val app: Application) : AndroidViewModel(app) {
     private var committed = Ledger()
     private var printWatcher: Job? = null
 
-    init { load() }
+    init {
+        viewModelScope.launch {
+            completedExports.collect { id ->
+                book.entries.find { it.doc.id == id }?.let(::issue)
+            }
+        }
+        load()
+    }
 
     fun load() {
         work({
-            File(app.cacheDir,"out").listFiles()?.filter { it.lastModified() < System.currentTimeMillis() -
-                ReviewPromptManager.DAY }?.forEach { it.delete() }
+            val pending = quota.pendingPrints().map { it.file }.toSet()
+            val cutoff = System.currentTimeMillis() - ReviewPromptManager.DAY
+            File(app.cacheDir,"out").listFiles()?.filter { it.name !in pending && it.lastModified() < cutoff }
+                ?.forEach { it.delete() }
             repo.load().also { committed = it }
         }) { restored -> install(restored) }
     }
@@ -63,6 +75,10 @@ class BillsteadModel(val app: Application) : AndroidViewModel(app) {
     }
 
     fun notice(id: Int) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { notice(id) }
+            return
+        }
         if (id != R.string.saved && id != R.string.unlocked) review.suppress()
         val ctx = if (tag.isEmpty()) app else app.createConfigurationContext(
             android.content.res.Configuration(app.resources.configuration).apply {
@@ -96,10 +112,12 @@ class BillsteadModel(val app: Application) : AndroidViewModel(app) {
             try {
                 repo.commit(committed,next)
                 committed = next
-                storageError = false
+                main.post { storageError = false }
             } catch (_: Exception) {
-                storageError = true
-                viewModelScope.launch { notice(R.string.save_error) }
+                main.post {
+                    storageError = true
+                    notice(R.string.save_error)
+                }
             }
         }
     }
@@ -145,7 +163,7 @@ class BillsteadModel(val app: Application) : AndroidViewModel(app) {
         }
     }
     fun issue(e: Entry) {
-        if (e.doc.draft) update(book.replace(e.copy(doc=e.doc.copy(draft=false))))
+        if (e.doc.draft && e.valid()) update(book.replace(e.copy(doc=e.doc.copy(draft=false))))
     }
 
     fun back() {
@@ -164,7 +182,7 @@ class BillsteadModel(val app: Application) : AndroidViewModel(app) {
     fun resume(activity: Activity) {
         billing.refresh()
         checkReview(activity)
-        if (prefs.contains("print")) watchPrint(activity)
+        watchPrint(activity)
     }
 
     fun checkReview(activity: Activity) {
@@ -178,35 +196,57 @@ class BillsteadModel(val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun watchPrint(activity: Activity) {
+    fun stopWatchingPrints() {
         printWatcher?.cancel()
+        printWatcher = null
+    }
+
+    fun watchPrint(activity: Activity) {
+        if (printWatcher?.isActive == true || quota.pendingPrints().isEmpty()) return
         printWatcher = viewModelScope.launch {
             val manager = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
-            val key = prefs.getString("print",null) ?: return@launch
-            var missing = 0
+            val missing = mutableMapOf<String,Int>()
             while (isActive) {
-                val jobs = runCatching { manager.printJobs }.getOrElse {
+                val pending = quota.pendingPrints()
+                if (pending.isEmpty()) break
+                val jobs = runCatching { manager.printJobs.associateBy { it.id.toString() } }.getOrElse {
                     notice(R.string.error_action)
                     return@launch
                 }
-                val job = jobs.find { it.id.toString() == key }
-                if (job == null) {
-                    // A newly created job may not yet be visible to the spooler.
-                    if (++missing > 10) break
-                    delay(500)
-                    continue
+                for (record in pending) {
+                    val job = jobs[record.job]
+                    if (job == null) {
+                        // The spooler can take a few polls to expose a new job.
+                        val count = (missing[record.job] ?: 0) + 1
+                        missing[record.job] = count
+                        if (count > 10) quota.releasePrint(record.job)
+                        continue
+                    }
+                    missing.remove(record.job)
+                    when {
+                        job.isCompleted -> {
+                            val file = File(app.cacheDir,"out/" + record.file)
+                            try {
+                                withContext(writer) {
+                                    finishExport(app,record.document,file)
+                                    quota.releasePrint(record.job)
+                                }
+                                checkReview(activity)
+                            } catch (ex: CancellationException) {
+                                throw ex
+                            } catch (_: Exception) {
+                                quota.releasePrint(record.job)
+                                notice(R.string.error_action)
+                            }
+                        }
+                        job.isCancelled || job.isFailed -> {
+                            quota.releasePrint(record.job)
+                            if (job.isFailed) notice(R.string.error_action)
+                        }
+                    }
                 }
-                if (job.isCompleted) {
-                    val id = prefs.getString("printDoc","").orEmpty()
-                    val file = File(app.cacheDir,"out/" + prefs.getString("printFile",""))
-                    work({ finishExport(app,id,file) }) { checkReview(activity) }
-                    break
-                }
-                if (job.isFailed) notice(R.string.error_action)
-                if (job.isCancelled || job.isFailed) break
                 delay(1000)
             }
-            prefs.edit().remove("print").apply()
         }
     }
 

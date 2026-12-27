@@ -4,6 +4,8 @@ struct PaywallView: View {
     @Environment(StoreManager.self) private var store
     @Environment(ReviewPromptManager.self) private var reviews
     @Environment(\.dismiss) private var dismiss
+    @State private var restored = false
+    @State private var restoring = false
     @State private var policy = false
     @State private var error: LedgerError?
     private let benefits = [
@@ -19,7 +21,7 @@ struct PaywallView: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName:"xmark").padding(9).background(Theme.subtle,in:Circle()).frame(width:44,height:44)
-                }.buttonStyle(.plain).accessibilityLabel(tr("Close")).accessibilityIdentifier("paywall.close")
+                }.buttonStyle(.plain).accessibilityLabel(tr("Close")).accessibilityIdentifier("paywall.close").disabled(store.busy)
             }.padding(.top,8)
             Hairline().padding(.vertical,6)
             ScrollView {
@@ -44,7 +46,14 @@ struct PaywallView: View {
                     HStack(alignment:.bottom) {
                         VStack(alignment:.leading,spacing:4) {
                             Text("Billstead Pro").font(.headline)
-                            Text(store.price).font(Theme.display(34,latin:true)).monospacedDigit().accessibilityIdentifier("price")
+                            if let price = store.price {
+                                Text(price).font(Theme.display(34,latin:true)).monospacedDigit().accessibilityIdentifier("price")
+                            } else if store.loading || !store.failed {
+                                ProgressView()
+                            } else {
+                                Text(tr(LedgerError.unavailable.rawValue)).font(.subheadline)
+                                Button(tr("Retry")) { Task { await store.load() } }
+                            }
                         }
                         Text(tr("One-time")).font(.subheadline).foregroundStyle(Theme.secondary).padding(.bottom,6)
                         Spacer()
@@ -63,8 +72,9 @@ struct PaywallView: View {
                         .padding(.top,2)
                 }.padding(.bottom,6)
             }.scrollIndicators(.hidden)
+            if store.busy { ProgressView() }
             Button(tr("Unlock Billstead forever")) { perform(restore:false) }.buttonStyle(LedgerButton())
-                .accessibilityIdentifier("unlock").disabled(store.busy).padding(.top,8)
+                .accessibilityIdentifier("unlock").disabled(store.busy || store.price == nil).padding(.top,8)
             HStack(spacing:16) {
                 Button(tr("Restore purchases")) { perform(restore:true) }.disabled(store.busy).accessibilityIdentifier("restore")
                 Text("·")
@@ -74,11 +84,22 @@ struct PaywallView: View {
             .sheet(isPresented:$policy) { PolicyView() }.report($error)
             .onAppear { reviews.suppress() }.onDisappear { reviews.suppress() }
             .task { await store.load() }
-            .onChange(of:store.unlocked) { _, active in if active { dismiss() } }
+            .interactiveDismissDisabled(store.busy)
+            .alert(tr("Purchases restored"), isPresented:$restored) {
+                Button(tr("OK")) { dismiss() }
+            }
+            .onChange(of:store.unlocked) { _, active in
+                if active && !restoring && !restored { dismiss() }
+            }
     }
     private func perform(restore: Bool) {
         Task {
-            do { if restore { try await store.restore() } else { try await store.purchase() } }
+            restoring = restore
+            defer { restoring = false }
+            do {
+                if restore { restored = try await store.restore() }
+                else { try await store.purchase() }
+            }
             catch { self.error = error as? LedgerError ?? .unavailable }
         }
     }

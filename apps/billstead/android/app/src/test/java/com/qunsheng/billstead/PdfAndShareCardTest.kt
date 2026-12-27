@@ -50,6 +50,21 @@ class PdfAndShareCardTest {
         }
     }
 
+    @Test fun notesContinuationPagesHaveNoItemHeader() {
+        val bill = invoice()
+        val pages = mutableListOf<Bitmap>()
+        val entry = bill.copy(doc=bill.doc.copy(notes="Notes and terms\n".repeat(120)))
+        PdfInvoiceRenderer(context).drawPages(entry,Profile(),{ w,h,_ ->
+            val image = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            pages += image
+            Canvas(image)
+        },{})
+        assertTrue(pages.size > 1)
+        val brand = Color.rgb(15,94,112)
+        assertEquals(brand,pages.first().getPixel(46,157))
+        pages.drop(1).forEach { assertNotEquals(brand,it.getPixel(46,157)) }
+    }
+
     @Test fun TC_SHR_01_pngMaskedByDefaultAndUnmaskedUsesRealData() {
         val renderer = ShareCardRenderer(context)
         val e = invoice()

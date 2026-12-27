@@ -108,4 +108,5 @@
     <string name="unlock">Billstead 영구 잠금 해제</string>
     <string name="unlocked">영구 잠금 해제됨</string>
     <string name="unpaid">미납</string>
+    <string name="restored">구매 내역이 복원되었습니다</string>
 </resources>

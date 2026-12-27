@@ -2,6 +2,8 @@ package com.qunsheng.billstead.billing
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.*
 import com.android.billingclient.api.*
 import com.android.billingclient.api.BillingClient.BillingResponseCode.*
@@ -14,22 +16,37 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) : Bill
         private set
     private var product by mutableStateOf<ProductDetails?>(null)
     val price get() = product?.oneTimePurchaseOfferDetails?.formattedPrice
+    var loading by mutableStateOf(true)
+        private set
+    private val main = Handler(Looper.getMainLooper())
+    private var closed = false
+    private var generation = 0
+    private val reconnect = Runnable { if (!closed) refresh() }
     private var connecting = false
     private var restoring = false
 
-    private val client = BillingClient.newBuilder(context.applicationContext)
+    private val client: BillingClient = BillingClient.newBuilder(context.applicationContext)
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
-        .setListener { result, purchases ->
-            when (result.responseCode) {
-                OK -> process(purchases.orEmpty(), false)
-                ITEM_ALREADY_OWNED -> refresh(true)
-                USER_CANCELED -> Unit
-                else -> notice(R.string.store_error)
-            }
-        }.build()
+        .setListener(::onPurchasesUpdated).build()
+
+    private fun onMain(action: () -> Unit) {
+        main.post { if (!closed) action() }
+    }
+
+    internal fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) = onMain {
+        when (result.responseCode) {
+            OK -> process(purchases.orEmpty(), false)
+            ITEM_ALREADY_OWNED -> refresh(true)
+            USER_CANCELED -> Unit
+            else -> notice(R.string.store_error)
+        }
+    }
 
     fun refresh(restore: Boolean = false) {
+        if (closed) return
+        main.removeCallbacks(reconnect)
         restoring = restoring || restore
+        loading = true
         if (!client.isReady) {
             if (!connecting) {
                 connecting = true
@@ -37,21 +54,43 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) : Bill
             }
             return
         }
+        generation++
         val query = QueryProductDetailsParams.Product.newBuilder()
             .setProductId(AppConfig.PRODUCT).setProductType(BillingClient.ProductType.INAPP).build()
         client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder()
-            .setProductList(listOf(query)).build()) { result, products ->
-            product = if (result.responseCode == OK) products.find { it.productId == AppConfig.PRODUCT } else null
-        }
+            .setProductList(listOf(query)).build(), productListener())
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
-            if (result.responseCode == OK) process(purchases, true)
-            else if (restoring) notice(R.string.store_error)
-            restoring = false
+            .setProductType(BillingClient.ProductType.INAPP).build(), inventoryListener(restoring))
+    }
+
+    internal fun productListener(): ProductDetailsResponseListener {
+        val request = generation
+        return ProductDetailsResponseListener { result, products ->
+            onMain {
+                if (request != generation) return@onMain
+                product = if (result.responseCode == OK) products.find { it.productId == AppConfig.PRODUCT } else null
+                loading = false
+            }
         }
     }
 
-    internal fun process(purchases: List<Purchase>, inventory: Boolean) {
+    internal fun inventoryListener(restore: Boolean): PurchasesResponseListener {
+        val request = generation
+        return PurchasesResponseListener { result, purchases ->
+            onMain {
+                if (request != generation) return@onMain
+                if (result.responseCode == OK) process(purchases, true, restore)
+                else if (restore) notice(R.string.store_error)
+                restoring = false
+            }
+        }
+    }
+
+    internal fun onAcknowledged(result: BillingResult) = onMain {
+        if (result.responseCode != OK) notice(R.string.store_error)
+    }
+
+    internal fun process(purchases: List<Purchase>, inventory: Boolean, restore: Boolean = false) {
         val matches = purchases.filter { AppConfig.PRODUCT in it.products }
         val owned = matches.find { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         if (owned != null || inventory) {
@@ -61,12 +100,12 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) : Bill
         if (owned != null) {
             if (!owned.isAcknowledged) {
                 val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(owned.purchaseToken).build()
-                client.acknowledgePurchase(params) { if (it.responseCode != OK) notice(R.string.store_error) }
+                client.acknowledgePurchase(params, ::onAcknowledged)
             }
-            if (restoring || !inventory) notice(R.string.unlocked)
+            if (restore) notice(R.string.restored) else if (!inventory) notice(R.string.unlocked)
         } else if (matches.any { it.purchaseState == Purchase.PurchaseState.PENDING }) {
             notice(R.string.payment_pending)
-        } else if (restoring) notice(R.string.no_purchase)
+        } else if (restore) notice(R.string.no_purchase)
     }
 
     // The only caller is the explicit unlock button in PaywallScreen.
@@ -84,17 +123,29 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) : Bill
         else if (result.responseCode != OK) notice(R.string.store_error)
     }
 
-    override fun onBillingSetupFinished(result: BillingResult) {
+    override fun onBillingSetupFinished(result: BillingResult) = onMain {
         connecting = false
         if (result.responseCode == OK) refresh()
-        else if (restoring) {
+        else {
+            product = null
+            loading = false
+            if (restoring) notice(R.string.store_error)
             restoring = false
-            notice(R.string.store_error)
         }
     }
-    override fun onBillingServiceDisconnected() {
+
+    override fun onBillingServiceDisconnected() = onMain {
+        generation++
         connecting = false
         product = null
+        loading = true
+        main.removeCallbacks(reconnect)
+        main.postDelayed(reconnect, 1000)
     }
-    fun close() = client.endConnection()
+
+    fun close() {
+        closed = true
+        main.removeCallbacksAndMessages(null)
+        client.endConnection()
+    }
 }

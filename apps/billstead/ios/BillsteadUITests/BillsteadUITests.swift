@@ -20,6 +20,14 @@ final class BillsteadUITests: XCTestCase {
         visible(button)
         button.tap()
     }
+    private func tapPDFAction(_ id: String) {
+        XCTAssertTrue(app.otherElements["pdf.document"].waitForExistence(timeout: 6))
+        let button = app.buttons[id].firstMatch
+        visible(button)
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: button)
+        wait(for: [enabled], timeout: 6)
+        button.tap()
+    }
     private func capture(_ name:String) {
         let attachment = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
         attachment.name = name
@@ -34,6 +42,7 @@ final class BillsteadUITests: XCTestCase {
         let mask = app.switches["mask"].firstMatch
         visible(mask)
         XCTAssertEqual(mask.value as? String,"1")
+        XCTAssertTrue(app.images["card"].waitForExistence(timeout: 6))
         capture("en-05-share-card")
         mask.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
         XCTAssertEqual(mask.value as? String,"0")
@@ -85,6 +94,20 @@ final class BillsteadUITests: XCTestCase {
         visible(app.buttons["document.INV-1047"])
         XCTAssertFalse(app.buttons["document.INV-1048"].exists)
     }
+    func testDeleteFocusedLastItemAndContinueEditing() {
+        launch(seed:false)
+        tap("new.invoice")
+        tap("edit.item")
+        let name = app.textFields["item.name"]
+        name.tap()
+        name.typeText("Temporary")
+        tap("item.delete")
+        visible(app.buttons["export"])
+        XCTAssertFalse(app.buttons["edit.item"].exists)
+        tap("edit.client")
+        visible(app.textFields["client.name"])
+    }
+
     func testTC_OFF_01_createCalculateAndPreview() {
         launch(seed:false)
         tap("new.invoice")
@@ -118,7 +141,7 @@ final class BillsteadUITests: XCTestCase {
         launch()
         tap("document.INV-1048")
         tap("export")
-        tap("pdf.share")
+        tapPDFAction("pdf.share")
         let actions = app.descendants(matching:.any).matching(NSPredicate(format:"label IN %@",["Copy","Save to Files","AirDrop","Print"]))
         XCTAssertTrue(actions.firstMatch.waitForExistence(timeout:8))
     }
@@ -126,7 +149,7 @@ final class BillsteadUITests: XCTestCase {
         launch()
         tap("document.INV-1048")
         tap("export")
-        tap("pdf.print")
+        tapPDFAction("pdf.print")
         let options = app.descendants(matching:.any).matching(NSPredicate(format:"label IN %@",["Printer","Select Printer","Print Options","No Printer Selected"]))
         XCTAssertTrue(options.firstMatch.waitForExistence(timeout:8))
     }

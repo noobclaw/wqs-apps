@@ -87,8 +87,12 @@ class PortableBackupService(private val repository: BillsteadRepository, private
     fun importCsv(book: Ledger, clients: Boolean, input: InputStream): Ledger {
         val customers = book.clients.toMutableList()
         val items = book.items.toMutableList()
-        CSVFormat.RFC4180.parse(input.bufferedReader()).use { rows ->
-            val iterator = rows.iterator()
+        val reader = input.bufferedReader(Charsets.UTF_8)
+        reader.mark(1)
+        if (reader.read() != '\uFEFF'.code) reader.reset()
+        val format = CSVFormat.RFC4180.builder().setIgnoreEmptyLines(true).build()
+        format.parse(reader).use { rows ->
+            val iterator = rows.asSequence().filterNot { it.size() == 1 && it[0].isBlank() }.iterator()
             val header = iterator.next().toList()
             require(header == if (clients) listOf("name","address") else listOf("name","price","unit"))
             iterator.forEach { r ->

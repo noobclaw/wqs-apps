@@ -108,4 +108,5 @@
     <string name="unlock">Billstead を永久に解除</string>
     <string name="unlocked">永久利用可能</string>
     <string name="unpaid">未払い</string>
+    <string name="restored">購入を復元しました</string>
 </resources>

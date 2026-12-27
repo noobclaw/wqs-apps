@@ -108,4 +108,5 @@
     <string name="unlock">Billstead dauerhaft freischalten</string>
     <string name="unlocked">Dauerhaft freigeschaltet</string>
     <string name="unpaid">Unbezahlt</string>
+    <string name="restored">Käufe wiederhergestellt</string>
 </resources>

@@ -7,8 +7,11 @@ import Observation
     static let names = ["English","繁體中文","简体中文","日本語","한국어","Deutsch","Français","Español","Português (Brasil)","Italiano"]
     private let defaults: UserDefaults
     var code: String { didSet { defaults.set(code, forKey: "language") } }
-    var locale: Locale { Locale(identifier: code == "en" ? "en_US" : code) }
-    var cjk: Bool { ["zh-Hans","zh-Hant","ja","ko"].contains(code) }
+    // Detached artwork tasks use one immutable language for text, dates and amounts.
+    @TaskLocal static var renderingCode: String?
+    private var activeCode: String { Self.renderingCode ?? code }
+    var locale: Locale { Locale(identifier: activeCode == "en" ? "en_US" : activeCode) }
+    var cjk: Bool { ["zh-Hans","zh-Hant","ja","ko"].contains(activeCode) }
     init() {
         let storage = AppConfig.testing ? UserDefaults(suiteName: "Billstead.LanguageTests")! : .standard
         defaults = storage
@@ -22,7 +25,7 @@ import Observation
         Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:))
     }
     func translate(_ key: String) -> String {
-        Self.bundles[code]?.localizedString(forKey: key, value: key, table: nil) ?? key
+        Self.bundles[activeCode]?.localizedString(forKey: key, value: key, table: nil) ?? key
     }
 }
 func tr(_ key: String) -> String { LanguageManager.shared.translate(key) }

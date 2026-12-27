@@ -123,3 +123,6 @@
 "Allow photo access in Settings to save your card." = "카드를 저장하려면 설정에서 사진 추가를 허용하세요.";
 "Could not process the image." = "이미지를 처리할 수 없습니다.";
 "No subscription." = "구독이 필요 없습니다.";
+"Issue" = "발행";
+"Retry" = "다시 시도";
+"Purchases restored" = "구매 내역이 복원되었습니다";

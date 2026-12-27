@@ -22,6 +22,33 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=35)
 class NativePdfTest {
+    @Test fun documentSpecificDatesTotalsAndCurrency() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val config = Configuration(ctx.resources.configuration).apply { setLocale(Locale.US) }
+        val renderer = PdfInvoiceRenderer(ctx.createConfigurationContext(config))
+        fun read(kind: Kind, discount: String): String {
+            val doc = Document(number="TEST-01",kind=kind,client="Studio",currency="USD",
+                issued="2026-01-01",due="2026-01-15",discount=discount)
+            val file = renderer.render(Entry(doc,listOf(Line(doc.id,0,"Oak","2","1200"))),Profile())
+            try {
+                return PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                    pdf.openPage(0).use { page ->
+                        page.textContents.joinToString("") { it.text }.filterNot { it.isWhitespace() }
+                    }
+                }
+            } finally { file.delete() }
+        }
+        val receipt = read(Kind.RECEIPT,"")
+        assertTrue(receipt.contains("$1,200.00"))
+        assertFalse(receipt.contains("2026-01-15"))
+        assertFalse(receipt.contains("Discount"))
+        val estimate = read(Kind.ESTIMATE,"10")
+        assertTrue(estimate.contains("2026-01-15"))
+        assertFalse(estimate.contains("Paid"))
+        assertFalse(estimate.contains("Balancedue"))
+        assertTrue(estimate.contains("-$240.00"))
+    }
+
     @Test fun TC_PDF_01_02_nativeReadbackAndShare() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val config = Configuration(ctx.resources.configuration).apply { setLocale(Locale.US) }

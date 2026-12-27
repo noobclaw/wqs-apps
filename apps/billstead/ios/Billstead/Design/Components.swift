@@ -59,10 +59,14 @@ struct PolicyView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 struct ActivitySheet: UIViewControllerRepresentable {
-    let item: Any
+    let file: SharedFile
+    func makeCoordinator() -> SharedFile { file }
+    static func dismantleUIViewController(_ controller: UIActivityViewController, coordinator: SharedFile) {
+        coordinator.remove()
+    }
     var completion: (Bool) -> Void = { _ in }
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let vc = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: [file.url], applicationActivities: nil)
         vc.completionWithItemsHandler = { _, success, _, error in
             DispatchQueue.main.async { completion(success && error == nil) }
         }
@@ -71,13 +75,27 @@ struct ActivitySheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 struct SharedFile: Identifiable {
+    private static let root = URL.temporaryDirectory.appendingPathComponent("BillsteadShared", isDirectory:true)
     let id = UUID()
     let url: URL
     init(_ data: Data, name: String) throws {
-        let dir = URL.temporaryDirectory.appendingPathComponent(id.uuidString)
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { throw LedgerError.storage }
+        let dir = Self.root.appendingPathComponent(id.uuidString, isDirectory:true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         url = dir.appendingPathComponent(name)
-        try data.write(to: url, options: .atomic)
+        do { try data.write(to:url, options:.atomic) }
+        catch { remove(); throw error }
+    }
+    func remove() {
+        try? FileManager.default.removeItem(at:url.deletingLastPathComponent())
+    }
+    static func pruneStale(before cutoff: Date = Date().addingTimeInterval(-86400)) {
+        let fs = FileManager.default
+        let dirs = try? fs.contentsOfDirectory(at:root, includingPropertiesForKeys:[.contentModificationDateKey])
+        for dir in dirs ?? [] where UUID(uuidString:dir.lastPathComponent) != nil {
+            if let date = try? dir.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
+               date < cutoff { try? fs.removeItem(at:dir) }
+        }
     }
 }
 extension View {

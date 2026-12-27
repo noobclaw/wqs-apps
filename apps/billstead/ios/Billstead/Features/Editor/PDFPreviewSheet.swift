@@ -20,7 +20,8 @@ struct PDFPreviewSheet: View {
     @Environment(StoreManager.self) private var store
     @Environment(ReviewPromptManager.self) private var review
     @Environment(\.dismiss) private var dismiss
-    @State private var bytes: Data?
+    @State private var rendered: (document: InvoiceDocument, bytes: Data)?
+    private var bytes: Data? { rendered?.document == document ? rendered?.bytes : nil }
     @State private var file: SharedFile?
     @State private var payment = false
     @State private var paywall = false
@@ -34,7 +35,7 @@ struct PDFPreviewSheet: View {
                 }.pickerStyle(.segmented)
                 if let bytes {
                     PDFPageView(data:bytes).id(bytes).clipShape(RoundedRectangle(cornerRadius:Theme.sheet))
-                } else { Spacer() }
+                } else { ProgressView().frame(maxHeight:.infinity) }
                 ConversionButton(document:document)
                 if document.kind == .invoice && document.totals.balanceDue > 0 {
                     Button(tr("Record payment")) { payment = true }
@@ -48,11 +49,19 @@ struct PDFPreviewSheet: View {
             }.padding().background(Theme.canvas).navigationTitle(document.number).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button(tr("Done")) { dismiss() }.accessibilityIdentifier("pdf.done") }
         }
-        .onChange(of:document,initial:true) { _, d in
-            do { bytes = try PDFInvoiceRenderer.render(d,profile:repo.data.profile) }
-            catch { bytes = nil; problem = error as? LedgerError ?? .pdf; review.suppress() }
+        .task(id:document) {
+            let d = document, profile = repo.data.profile
+            do {
+                let data = try await Artwork.render { try PDFInvoiceRenderer.render(d,profile:profile) }
+                if !Task.isCancelled { rendered = (d,data) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                rendered = nil
+                problem = error as? LedgerError ?? .pdf
+                review.suppress()
+            }
         }
-        .sheet(item:$file) { url in ActivitySheet(item:url.url,completion:finished) }
+        .sheet(item:$file) { file in ActivitySheet(file:file,completion:finished) }
         .sheet(isPresented:$payment) { PaymentView(document:$document) }
         .sheet(isPresented:$paywall,onDismiss:{
             if let printing = pendingPrint, store.unlocked { export(printing:printing) }

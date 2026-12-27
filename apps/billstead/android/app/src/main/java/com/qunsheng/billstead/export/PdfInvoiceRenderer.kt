@@ -8,6 +8,7 @@ import android.util.Base64
 import com.qunsheng.billstead.R
 import com.qunsheng.billstead.core.amount
 import com.qunsheng.billstead.core.display
+import com.qunsheng.billstead.core.decimal
 import com.qunsheng.billstead.data.Profile
 import com.qunsheng.billstead.model.*
 import java.io.File
@@ -96,7 +97,7 @@ class PdfInvoiceRenderer(private val context: Context) {
             paint.color = hair
             canvas.drawRect(40f,y,edge,y+1,paint)
         }
-        fun next() {
+        fun next(tableHeader: Boolean) {
             if (index > 0) finish()
             canvas = startPage(w,h,++index)
             val offset = if (logo != null) 96f else 40f
@@ -119,26 +120,28 @@ class PdfInvoiceRenderer(private val context: Context) {
             text(d.client,40f,122f,13f,260f)
             text(d.address.replace('\n',' '),40f,140f,10f,260f)
             text(label(R.string.issued) + "   " + d.issued,edge,105f,11f,224f,true)
-            text(label(R.string.due) + "   " + d.due,edge,122f,11f,224f,true)
+            if (d.kind != Kind.RECEIPT) text(label(R.string.due) + "   " + d.due,edge,122f,11f,224f,true)
             text(d.source,edge,140f,10f,224f,true,brand)
-            paint.color = brand
-            canvas.drawRect(40f,155f,edge,180f,paint)
-            text(label(R.string.description),48f,172f,11f,202f,color=Color.WHITE)
-            text(label(R.string.qty),325f,172f,11f,65f,true,Color.WHITE)
-            text(label(R.string.price),423f,172f,11f,90f,true,Color.WHITE)
-            text(label(R.string.amount),edge-8,172f,11f,110f,true,Color.WHITE)
+            if (tableHeader) {
+                paint.color = brand
+                canvas.drawRect(40f,155f,edge,180f,paint)
+                text(label(R.string.description),48f,172f,11f,202f,color=Color.WHITE)
+                text(label(R.string.qty),325f,172f,11f,65f,true,Color.WHITE)
+                text(label(R.string.price),423f,172f,11f,90f,true,Color.WHITE)
+                text(label(R.string.amount),edge-8,172f,11f,110f,true,Color.WHITE)
+            }
             text(d.number + "   ·   " + d.currency,40f,h-25f,10f,300f)
             text(index.toString(),edge,h-25f,10f,60f,true)
-            y = 180f
+            y = if (tableHeader) 180f else 155f
         }
 
         fun wrap(value: String, width: Float, emit: (String) -> Unit) {
-            paint.typeface = Typeface.DEFAULT
-            paint.textScaleX = 1f
-            paint.textSize = 11f
             for (line in value.lines()) {
                 var start = 0
                 do {
+                    paint.typeface = Typeface.DEFAULT
+                    paint.textScaleX = 1f
+                    paint.textSize = 11f
                     val count = paint.breakText(line,start,line.length,true,width,null).coerceAtLeast(1)
                     val end = minOf(line.length, start + count)
                     emit(line.substring(start,end))
@@ -149,14 +152,14 @@ class PdfInvoiceRenderer(private val context: Context) {
 
         fun draw() {
             try {
-                next()
+                next(tableHeader = e.lines.isNotEmpty())
                 e.lines.forEach { line ->
                     var first = true
                     wrap(line.description,200f) { part ->
-                        if (y + 30 > h - 48) next()
+                        if (y + 30 > h - 48) next(tableHeader = true)
                         if (first) {
                             text(line.quantity + " " + line.unit,325f,y+19,11f,65f,true)
-                            text(line.price,423f,y+19,11f,90f,true)
+                            text(line.price.decimal().display(d.currency,locale),423f,y+19,11f,90f,true)
                             text(line.amount().display(d.currency,locale),edge-8,y+19,11f,110f,true)
                             first = false
                         }
@@ -165,13 +168,21 @@ class PdfInvoiceRenderer(private val context: Context) {
                     }
                     rule()
                 }
-                if (y + 160 > h - 48) next()
                 val t = e.totals
-                listOf(R.string.subtotal to t.subtotal, R.string.discount to t.discount,
-                    R.string.tax to t.tax, R.string.total to t.total, R.string.paid to t.paid,
-                    R.string.balance to t.balance).forEach { (id, value) ->
+                val rows = mutableListOf(R.string.subtotal to t.subtotal)
+                if (t.discount.signum() > 0) rows += R.string.discount to t.discount.negate()
+                rows += R.string.tax to t.tax
+                rows += R.string.total to t.total
+                if (d.kind != Kind.ESTIMATE) {
+                    rows += R.string.paid to t.paid
+                    rows += R.string.balance to t.balance
+                }
+                val blockHeight = maxOf(rows.size * 23, if (d.signature.isBlank()) 0 else 100)
+                if (y + blockHeight + 18 > h - 48) next(tableHeader = false)
+                val top = y
+                rows.forEach { (id, value) ->
                     val bold = id == R.string.total || id == R.string.balance
-                    val title = label(id) + if (id == R.string.tax) " (" + d.rate + "%)" else ""
+                    val title = label(id) + if (id == R.string.tax) " (" + d.rate.ifEmpty { "0" } + "%)" else ""
                     y += 23
                     text(title,280f,y,12f,125f)
                     text(value.display(d.currency,locale),edge-8,y,if (bold) 16f else 12f,135f,true,
@@ -187,14 +198,14 @@ class PdfInvoiceRenderer(private val context: Context) {
                     val path = Path()
                     points.forEachIndexed { i, p ->
                         val x = 45f + p.x * 190f
-                        val sy = y - 105f + p.y * 82f
+                        val sy = top + 10f + p.y * 82f
                         if (i == 0) path.moveTo(x,sy) else path.lineTo(x,sy)
                     }
                     canvas.drawPath(path,paint)
                 }
-                y += 18
-                wrap(d.notes,edge-40) {
-                    if (y + 18 > h - 48) next()
+                y = top + blockHeight + 18
+                if (d.notes.isNotBlank()) wrap(d.notes,edge-40) {
+                    if (y + 18 > h - 48) next(tableHeader = false)
                     y += 18
                     text(it,40f,y,11f,edge-40)
                 }

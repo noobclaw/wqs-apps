@@ -10,15 +10,19 @@ import androidx.core.content.FileProvider
 import com.qunsheng.billstead.core.QuotaManager
 import com.qunsheng.billstead.data.*
 import com.qunsheng.billstead.model.PaperSize
+import kotlinx.coroutines.flow.MutableSharedFlow
 import java.io.File
 import java.util.concurrent.Executors
 
 val disk = Executors.newSingleThreadExecutor()
 
+internal val completedExports = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
 fun finishExport(context: Context, id: String, file: File) {
     val prefs = context.getSharedPreferences("ledger", Context.MODE_PRIVATE)
     val repo = BillsteadRepository(BillsteadDatabase.get(context))
     repo.archive(id, file.readBytes())
+    completedExports.tryEmit(id)
     val quota = QuotaManager(prefs)
     if (quota.complete(id) && quota.used.size == 2) {
         prefs.edit().putBoolean("second",true).apply()

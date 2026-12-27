@@ -55,12 +55,20 @@ fun PaywallScreen(activity: Activity, vm: BillsteadModel) {
             }
             Column(Modifier.padding(14.dp)) {
                 Text(s(R.string.pro))
-                Display(vm.billing.price ?: s(R.string.store_error),if (vm.billing.price == null) 18 else 32)
+                val price = vm.billing.price
+                when {
+                    price != null -> Display(price,32)
+                    vm.billing.loading -> CircularProgressIndicator(Modifier.size(32.dp))
+                    else -> {
+                        Display(s(R.string.store_error),18)
+                        TextButton({ vm.billing.refresh() }) { Text(s(R.string.retry)) }
+                    }
+                }
                 Text(s(R.string.once),color=colors.onSurfaceVariant)
             }
         }
         Text(s(R.string.history),color=colors.onSurfaceVariant,fontSize=13.sp)
-        Action(s(R.string.unlock),Modifier.fillMaxWidth()) { vm.billing.unlock(activity) }
+        Action(s(R.string.unlock),Modifier.fillMaxWidth(),enabled=vm.billing.price != null) { vm.billing.unlock(activity) }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
             TextButton({ vm.billing.refresh(true) },Modifier.weight(1f)) { Text(s(R.string.restore)) }
             TextButton({ vm.privacy(activity) },Modifier.weight(1f)) { Text(s(R.string.privacy)) }
