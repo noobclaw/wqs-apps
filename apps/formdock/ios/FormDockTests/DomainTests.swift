@@ -66,6 +66,16 @@ enum Checks {
     static func storage() throws {
         let root = try temp()
         defer { try? FileManager.default.removeItem(at: root) }
+        let expired = root.appendingPathComponent(UUID().uuidString)
+        let recent = root.appendingPathComponent(UUID().uuidString)
+        let fm = FileManager.default
+        for folder in [expired, recent] {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("private".utf8).write(to: folder.appendingPathComponent("FormDock-Vault.json"))
+        }
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-90000)], ofItemAtPath: expired.path)
+        Disk.sweepTemporaryFiles(in: root)
+        try check(!fm.fileExists(atPath: expired.path) && fm.fileExists(atPath: recent.path))
         let file = root.appendingPathComponent("vault.json")
         let vault = Vault(profiles: profiles, signatures: [signature])
         try vault.save(to: file)

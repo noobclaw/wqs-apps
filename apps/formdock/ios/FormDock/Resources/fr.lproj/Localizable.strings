@@ -86,7 +86,8 @@
 "saveError" = "Échec de l’enregistrement. Vérifiez l’espace disponible.";
 "damaged" = "Données locales invérifiables. Aucune modification.";
 "invalidPDF" = "Choisissez un PDF valide, déverrouillé, modifiable et imprimable.";
-"verifyError" = "PDF non vérifié. Ajoutez du texte lisible. Aucun export décompté.";
+"locked_pdf" = "Ce PDF est protégé par un mot de passe. Choisissez une copie déverrouillée.";
+"verifyError" = "Impossible de vérifier le PDF. Aucun export décompté.";
 "used" = "PDF gratuits sans filigrane utilisés";
 "headline" = "Payez une fois.\nGardez à vie.";
 "benefit0" = "Exports PDF aplatis illimités";

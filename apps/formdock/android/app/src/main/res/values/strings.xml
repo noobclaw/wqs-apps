@@ -86,4 +86,5 @@
     <string name="used">%1$d/2 free watermark-free PDFs used</string>
     <string name="vault">Field Vault</string>
     <string name="verify">Check &amp; Export</string>
+    <string name="locked_pdf">This PDF is password-protected. Choose an unlocked copy.</string>
 </resources>

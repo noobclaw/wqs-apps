@@ -158,9 +158,12 @@ private val keys = linkedMapOf("name" to R.string.full_name,"company" to R.strin
             fun point(v: androidx.compose.ui.geometry.Offset) =
                 Point((v.x/size.width).coerceIn(0f,1f),(v.y/size.height).coerceIn(0f,1f))
             detectDragGestures(onDragStart={ lines=lines+listOf(listOf(point(it))) },
+                onDragEnd={ lines=lines.filter { it.size>=2 } },
                 onDragCancel={ lines=lines.filter { it.size>=2 } }) { change,_ ->
                 change.consume()
-                lines=lines.dropLast(1)+listOf(lines.last()+point(change.position))
+                lines.lastOrNull()?.let { line ->
+                    lines=lines.dropLast(1)+listOf(line+point(change.position))
+                }
             }
         })
         Row(verticalAlignment=Alignment.CenterVertically) {

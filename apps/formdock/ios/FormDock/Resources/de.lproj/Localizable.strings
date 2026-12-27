@@ -86,7 +86,8 @@
 "saveError" = "Speichern fehlgeschlagen. Speicherplatz prüfen.";
 "damaged" = "Lokale Daten nicht prüfbar. Keine Änderungen.";
 "invalidPDF" = "Ein gültiges, entsperrtes PDF mit Bearbeitungs- und Druckrechten wählen.";
-"verifyError" = "PDF-Prüfung fehlgeschlagen. Lesbaren Text hinzufügen. Kein Export gezählt.";
+"locked_pdf" = "Diese PDF-Datei ist passwortgeschützt. Wähle eine entsperrte Kopie.";
+"verifyError" = "PDF-Prüfung fehlgeschlagen. Kein Export gezählt.";
 "used" = "kostenlose PDFs ohne Wasserzeichen genutzt";
 "headline" = "Einmal zahlen.\nFür immer nutzen.";
 "benefit0" = "Unbegrenzt PDFs exportieren";

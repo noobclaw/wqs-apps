@@ -86,7 +86,8 @@
 "saveError" = "Não foi possível salvar. Verifique o espaço livre.";
 "damaged" = "Dados locais não verificados. Nada foi alterado.";
 "invalidPDF" = "Selecione um PDF válido, desbloqueado, editável e imprimível.";
-"verifyError" = "PDF não verificado. Adicione texto legível. Nenhuma exportação foi contada.";
+"locked_pdf" = "Este PDF é protegido por senha. Escolha uma cópia desbloqueada.";
+"verifyError" = "Não foi possível verificar o PDF. Nenhuma exportação foi contabilizada.";
 "used" = "PDFs grátis sem marca usados";
 "headline" = "Pague uma vez.\nUse para sempre.";
 "benefit0" = "Exporte PDFs sem limites";

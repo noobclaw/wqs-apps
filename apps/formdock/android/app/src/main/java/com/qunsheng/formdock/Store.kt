@@ -26,6 +26,8 @@ data class Header(val hash: String, val name: String, val pages: Int, val cert: 
 
 @Dao abstract class Store {
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract fun write(doc: Document)
+    @Query("DELETE FROM Document WHERE hash=:hash") abstract fun deleteDocument(hash: String)
+    @Query("SELECT EXISTS(SELECT 1 FROM Library WHERE id=1)") abstract fun hasVault(): Boolean
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract fun writeVault(row: Library)
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract fun record(row: Receipt): Long
     @Query("SELECT hash FROM Receipt") abstract fun receipts(): List<String>
@@ -55,6 +57,10 @@ data class Header(val hash: String, val name: String, val pages: Int, val cert: 
 
     @Transaction open fun vault(): Vault = read(::vaultChunk).let {
         if (it.isEmpty()) Vault(1, emptyList(), emptyList()) else Vault.decode(it)
+    }
+    @Transaction open fun loadOrSeedVault(personal: String): Vault {
+        if (hasVault()) return vault()
+        return restore(Vault(1, listOf(Profile(personal, emptyMap())), emptyList()).encode())
     }
     @Transaction open fun restore(raw: String): Vault {
         val candidate = Vault.decode(raw)

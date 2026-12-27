@@ -90,5 +90,5 @@ fun canExport(hash: String, exported: Set<String>, pro: Boolean) =
 
 fun shouldReview(count: Int, isNew: Boolean, now: Long, first: Long, last: Long,
                  error: Boolean, paywall: Boolean) =
-    count == 2 && isNew && !error && !paywall && now - first >= 300_000L &&
+    count >= 2 && isNew && !error && !paywall && now - first >= 300_000L &&
         (last == 0L || now - last >= 30L * 86_400_000)

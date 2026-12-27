@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.provider.MediaStore
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -126,6 +127,17 @@ class EditorialScreensTest {
         capture("canvas")
         compose.onNodeWithText("Check").performClick()
         compose.waitUntil(15000) { vm.draft.fields.any { it.page==4 && it.check } }
+        val before = vm.draft.fields
+        val mark = before.single { it.page == 4 && it.check }
+        compose.runOnIdle { vm.selection = null }
+        compose.onNodeWithTag("canvas").performTouchInput {
+            val fit = minOf(center.x * 2 / 612f, center.y * 2 / 816f)
+            val start = center + Offset((mark.x + mark.w/2 - .5f)*612*fit, (mark.y + mark.h/2 - .5f)*816*fit)
+            swipe(start, start + Offset(120*fit, 80*fit), durationMillis = 600)
+        }
+        compose.waitUntil(15000) { vm.pendingEdits == 0 && vm.draft.fields != before }
+        compose.runOnIdle { vm.undo() }
+        compose.waitUntil(15000) { vm.pendingEdits == 0 && vm.draft.fields == before }
         compose.runOnIdle { assertTrue(vm.draft.inspection.ready); vm.undo() }
         compose.waitUntil(15000) { vm.draft.inspection.blankPages.contains(4) }
         compose.runOnIdle { vm.back() }

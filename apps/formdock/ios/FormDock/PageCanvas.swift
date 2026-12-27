@@ -6,7 +6,7 @@ struct PageCanvas: UIViewRepresentable {
     let fields: [Field]
     let selection: UUID?
     let select: (UUID?) -> Void
-    let change: (Field, Bool) -> Void
+    let change: (Field) -> Void
 
     func makeUIView(context: Context) -> ScrollPage { ScrollPage(page: page) }
     func updateUIView(_ view: ScrollPage, context: Context) {
@@ -35,7 +35,12 @@ final class ScrollPage: UIScrollView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, bounds.size != lastSize else { return }
+        let heightOnly = bounds.width == lastSize.width
         lastSize = bounds.size
+        if heightOnly && zoomScale > minimumZoomScale {
+            centerSheet()
+            return
+        }
         let size = sheet.logical
         let ratio = min(bounds.width / size.width, bounds.height / size.height)
         zoomScale = 1
@@ -62,8 +67,9 @@ final class PaperView: UIView, UIGestureRecognizerDelegate {
     var fields: [Field] = []
     var selection: UUID?
     var select: ((UUID?) -> Void)?
-    var change: ((Field, Bool) -> Void)?
+    var change: ((Field) -> Void)?
     private var initial: Field?
+    private var preview: Field?
     private var resizing = false
     init(page: PDFPage) {
         self.page = page
@@ -108,8 +114,19 @@ final class PaperView: UIView, UIGestureRecognizerDelegate {
         if drag.state == .began { select?(item.id) }
         let delta = drag.translation(in: self)
         item.move(dx: delta.x / bounds.width, dy: delta.y / bounds.height, resize: resizing)
-        change?(item, drag.state == .began)
-        if [.ended, .cancelled, .failed].contains(drag.state) { initial = nil }
+        switch drag.state {
+        case .ended, .cancelled:
+            let final = drag.state == .cancelled ? (preview ?? item) : item
+            if final != initial { change?(final) }
+            initial = nil
+            preview = nil
+        case .failed:
+            initial = nil
+            preview = nil
+        default:
+            preview = item
+        }
+        setNeedsDisplay()
     }
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -117,7 +134,8 @@ final class PaperView: UIView, UIGestureRecognizerDelegate {
         ctx.scaleBy(x: scale, y: scale)
         PDFEngine.drawPage(page, in: ctx)
         let color = UIColor(rgb: 0x9A6B10)
-        for field in fields {
+        for saved in fields {
+            let field = preview.flatMap { $0.id == saved.id ? $0 : nil } ?? saved
             let area = field.rect(in: logical)
             let active = selection == field.id
             ctx.setFillColor(color.withAlphaComponent(0.055).cgColor)

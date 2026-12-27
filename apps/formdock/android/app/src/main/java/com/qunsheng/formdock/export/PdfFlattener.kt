@@ -3,6 +3,7 @@ package com.qunsheng.formdock.export
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -16,6 +17,7 @@ import com.qunsheng.formdock.Field
 import com.qunsheng.formdock.Signature
 import java.io.File
 import java.io.InputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.text.Normalizer
 import kotlin.math.min
@@ -36,7 +38,18 @@ fun InputStream.sha256(): String {
 }
 
 fun File.sha256() = inputStream().use { it.sha256() }
-fun File.readerPdf() = PdfRenderer(ParcelFileDescriptor.open(this, ParcelFileDescriptor.MODE_READ_ONLY))
+class LockedPdf(cause: SecurityException) : IOException(cause)
+
+fun File.readerPdf(): PdfRenderer {
+    val descriptor = ParcelFileDescriptor.open(this, ParcelFileDescriptor.MODE_READ_ONLY)
+    try {
+        return PdfRenderer(descriptor) // Takes ownership only after successful construction.
+    } catch (error: Throwable) {
+        runCatching { descriptor.close() }
+        if (error is SecurityException) throw LockedPdf(error)
+        throw error
+    }
+}
 
 class CertificateScan {
     private var tail = ""
@@ -74,8 +87,13 @@ class Sources(private val dir: File) {
             }
             val hash = digest.hex()
             check(hash == temp.sha256())
-            val count = temp.readerPdf().use { it.pageCount }
-            require(count > 0)
+            val count = temp.readerPdf().use { pdf ->
+                require(pdf.pageCount > 0)
+                repeat(pdf.pageCount) { index ->
+                    pdf.openPage(index).use { require(it.width > 0 && it.height > 0) }
+                }
+                pdf.pageCount
+            }
             val to = original(hash)
             if (to.exists()) check(to.sha256() == hash)
             else check(temp.setReadOnly() && temp.renameTo(to))
@@ -86,13 +104,37 @@ class Sources(private val dir: File) {
 
 fun PdfRenderer.Page.raster(scale: Float, print: Boolean): Bitmap {
     // PdfRenderer reports the visible page in its displayed orientation, in points.
+    require(width > 0 && height > 0)
     val cap = sqrt(10_000_000.0 / width / height).toFloat()
     val factor = min(scale, min(cap, 8192f / maxOf(width, height)))
-    val image = Bitmap.createBitmap(maxOf(1, (width * factor).roundToInt()),
-        maxOf(1, (height * factor).roundToInt()), Bitmap.Config.ARGB_8888)
-    image.eraseColor(Color.WHITE)
-    render(image, null, null, if (print) PdfRenderer.Page.RENDER_MODE_FOR_PRINT else PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-    return image
+    val w = maxOf(1, (width * factor).roundToInt())
+    val h = maxOf(1, (height * factor).roundToInt())
+    val image = Bitmap.createBitmap(w, h, if (print) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
+    try {
+        image.eraseColor(Color.WHITE)
+        if (!print) {
+            render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            return image
+        }
+        // PdfRenderer requires ARGB_8888. Reuse a small strip instead of allocating
+        // a second full page, then retain only opaque RGB_565 for PdfDocument.
+        val canvas = Canvas(image)
+        val strip = Bitmap.createBitmap(w, minOf(h, 256), Bitmap.Config.ARGB_8888)
+        try {
+            val transform = Matrix()
+            for (top in 0 until h step strip.height) {
+                strip.eraseColor(Color.WHITE)
+                transform.setScale(w.toFloat() / width, h.toFloat() / height)
+                transform.postTranslate(0f, -top.toFloat())
+                render(strip, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                canvas.drawBitmap(strip, 0f, top.toFloat(), null)
+            }
+        } finally { strip.recycle() }
+        return image
+    } catch (error: Throwable) {
+        image.recycle()
+        throw error
+    }
 }
 
 fun drawInk(canvas: Canvas, pen: Signature, area: RectF) {
@@ -158,27 +200,36 @@ private fun compact(text: String) = Normalizer.normalize(text, Normalizer.Form.N
     .filterNot { it.isWhitespace() || it == '\u200b' }
 
 object PdfFlattener {
+    fun exportScale(pages: Int): Float = when {
+        pages <= 10 -> 2.5f
+        pages <= 25 -> 2f
+        else -> 1.5f
+    }
+
     fun export(source: File, draft: Draft, target: File) {
         require(!target.exists() && source.sha256() == draft.hash)
         val pdf = PdfDocument()
         try {
             source.readerPdf().use { renderer ->
                 check(renderer.pageCount == draft.pages)
+                val scale = exportScale(draft.pages)
                 for (p in 1..draft.pages) {
                     renderer.openPage(p - 1).use { src ->
-                        val bitmap = src.raster(4f, true)
+                        require(src.width > 0 && src.height > 0)
                         val info = PdfDocument.PageInfo.Builder(src.width, src.height, p).create()
                         val page = pdf.startPage(info)
                         try {
                             val w = src.width.toFloat()
                             val h = src.height.toFloat()
-                            page.canvas.drawBitmap(bitmap, null, RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+                            val bitmap = src.raster(scale, true)
+                            try {
+                                page.canvas.drawBitmap(bitmap, null, RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+                            } finally { bitmap.recycle() }
                             draft.fields.filter { it.page == p }.forEach { f ->
                                 drawField(page.canvas, f, RectF(f.x*w, f.y*h, (f.x+f.w)*w, (f.y+f.h)*h))
                             }
                         } finally {
                             pdf.finishPage(page)
-                            bitmap.recycle()
                         }
                     }
                 }

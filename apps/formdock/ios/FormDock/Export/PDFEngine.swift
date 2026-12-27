@@ -3,9 +3,11 @@ import UIKit
 
 enum PDFEngine {
     static func inspect(_ data: Data, name: String) throws -> Draft {
-        guard let pdf = PDFDocument(data: data), pdf.pageCount > 0, !pdf.isLocked,
+        guard let pdf = PDFDocument(data: data) else { throw Failure.invalid }
+        guard !pdf.isLocked else { throw Failure.locked }
+        guard pdf.pageCount > 0,
             pdf.allowsPrinting, pdf.allowsCommenting || pdf.allowsFormFieldEntry
-        else { throw Failure.locked }
+        else { throw Failure.invalid }
         var certificate =
             data.range(of: Data("/Sig".utf8)) != nil && data.range(of: Data("/ByteRange".utf8)) != nil
         for index in 0..<pdf.pageCount {
@@ -39,8 +41,11 @@ enum PDFEngine {
         context.clip(to: bounds)
         context.translateBy(x: 0, y: bounds.height)
         context.scaleBy(x: 1, y: -1)
+        context.saveGState()
         context.concatenate(ref.getDrawingTransform(.cropBox, rect: bounds, rotate: 0, preserveAspectRatio: true))
         context.drawPDFPage(ref)
+        context.restoreGState()
+        // PDFKit applies the page transform itself when drawing annotations.
         for annotation in page.annotations where annotation.shouldPrint || annotation.shouldDisplay {
             annotation.draw(with: .cropBox, in: context)
         }
@@ -111,12 +116,16 @@ enum PDFEngine {
             let pdf = PDFDocument(data: try Disk.source(source, draft)), pdf.pageCount == draft.count
         else { throw Failure.damaged }
         let grouped = Dictionary(grouping: draft.fields, by: \.page)
+        var requiresText = draft.fields.contains {
+            ($0.kind == .text || $0.kind == .date) && !$0.value.trimmed.isEmpty
+        }
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
         do {
             try renderer.writePDF(to: destination) { renderer in
                 for index in 0..<draft.count {
                     autoreleasepool {
                         guard let page = pdf.page(at: index), let ref = page.pageRef else { return }
+                        if !requiresText { requiresText = !(page.string ?? "").trimmed.isEmpty }
                         let pageSize = size(ref)
                         renderer.beginPage(withBounds: CGRect(origin: .zero, size: pageSize), pageInfo: [:])
                         renderer.cgContext.setShouldAntialias(true)
@@ -125,18 +134,25 @@ enum PDFEngine {
                     }
                 }
             }
-            try verify(destination, count: draft.count)
+            try verify(destination, count: draft.count, requiresText: requiresText)
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error
         }
     }
 
-    static func verify(_ url: URL, count: Int) throws {
-        guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 > 2048,
-            let readback = PDFDocument(url: url), readback.pageCount == count,
-            (0..<count).allSatisfy({ readback.page(at: $0)?.pageRef != nil }),
-            (0..<count).contains(where: { !(readback.page(at: $0)?.string ?? "").trimmed.isEmpty })
+    static func verify(_ url: URL, count: Int, requiresText: Bool = true) throws {
+        guard count > 0, try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 > 2048,
+            let readback = PDFDocument(url: url), readback.pageCount == count
         else { throw Failure.verification }
+        var needsText = requiresText
+        for index in 0..<count {
+            guard let page = readback.page(at: index), let ref = page.pageRef else { throw Failure.verification }
+            let bounds = size(ref)
+            guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0
+            else { throw Failure.verification }
+            if needsText && !(page.string ?? "").trimmed.isEmpty { needsText = false }
+        }
+        if needsText { throw Failure.verification }
     }
 }

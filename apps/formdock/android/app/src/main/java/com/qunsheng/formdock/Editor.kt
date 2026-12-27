@@ -32,9 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qunsheng.formdock.R
 import com.qunsheng.formdock.export.drawField
+import com.qunsheng.formdock.export.LockedPdf
 import com.qunsheng.formdock.export.raster
 import com.qunsheng.formdock.export.readerPdf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -95,7 +98,7 @@ import java.time.format.DateTimeFormatter
                 if (selected.text.isNotEmpty()) Tool(Icons.Outlined.Edit,tr(R.string.edit)) { prompt="edit" }
                 Tool(Icons.Outlined.Delete,tr(R.string.delete)) { vm.delete(selected) }
             }
-        }
+        } else Spacer(Modifier.height(48.dp))
         Surface(shadowElevation=3.dp) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val width = maxOf(maxWidth / 5, if (large) 148.dp else 74.dp)
@@ -129,24 +132,40 @@ private fun Field.bounds(width: Float,height: Float) = RectF(x*width,y*height,(x
     val hash = vm.draft.hash
     val page = vm.page
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(hash,page) {
+        // Retain ownership even if cancellation wins the dispatcher handoff.
+        var rendered: Bitmap? = null
         try {
-            bitmap = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 vm.sources.original(hash).readerPdf().use { pdf ->
-                    pdf.openPage(page-1).use { it.raster(3f,false) }
+                    pdf.openPage(page-1).use { rendered = it.raster(3f,false) }
                 }
             }
-        } catch (_: Exception) { failed=true }
+            bitmap = rendered
+            awaitCancellation()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: LockedPdf) {
+            failure = R.string.locked_pdf
+        } catch (_: Exception) {
+            failure = R.string.failed
+        } finally {
+            bitmap = null
+            rendered?.recycle()
+        }
     }
     val image = bitmap
     Box(modifier.background(colors.surfaceVariant).grid(colors.outlineVariant),contentAlignment=Alignment.Center) {
         if (image == null) {
-            if (failed) Text(tr(R.string.failed)) else CircularProgressIndicator()
+            val error = failure
+            if (error != null) Text(tr(error)) else CircularProgressIndicator()
             return@Box
         }
         var zoom by remember { mutableFloatStateOf(1f) }
         var pan by remember { mutableStateOf(Offset.Zero) }
+        var preview by remember { mutableStateOf<Field?>(null) }
+        var submitted by remember { mutableStateOf<Field?>(null) }
         val fields by rememberUpdatedState(vm.draft.fields.filter { it.page==page })
         val brass = Color(0xff9a6b10)
         Canvas(Modifier.fillMaxSize().padding(12.dp).testTag("canvas").pointerInput(image) {
@@ -157,9 +176,10 @@ private fun Field.bounds(width: Float,height: Float) = RectF(x*width,y*height,(x
                 val h = image.height*fit*zoom
                 val at = down.position - Offset((size.width-w)/2,(size.height-h)/2) - pan
                 val handle = 14.dp.toPx()
-                val active = fields.find { it.id==vm.selection }
+                val visible = fields.map { field -> submitted?.takeIf { it.id == field.id } ?: field }
+                val active = visible.find { it.id==vm.selection }
                 val resize = active != null && (at-Offset((active.x+active.w)*w,(active.y+active.h)*h)).getDistance()<handle
-                val hit = if (resize) active else fields.lastOrNull {
+                val hit = if (resize) active else visible.lastOrNull {
                     it.bounds(w,h).apply { inset(-6.dp.toPx(),-6.dp.toPx()) }.contains(at.x,at.y)
                 }
                 vm.selection = hit?.id
@@ -167,7 +187,10 @@ private fun Field.bounds(width: Float,height: Float) = RectF(x*width,y*height,(x
                 var total = Offset.Zero
                 do {
                     val event = awaitPointerEvent()
-                    if (event.changes.size > 1) transform = true
+                    if (event.changes.size > 1) {
+                        transform = true
+                        preview = null
+                    }
                     val delta = event.calculatePan()
                     if (transform || hit == null) {
                         val next = (zoom * event.calculateZoom()).coerceIn(1f,5f)
@@ -178,12 +201,18 @@ private fun Field.bounds(width: Float,height: Float) = RectF(x*width,y*height,(x
                         zoom = next
                     } else if (delta != Offset.Zero) {
                         total += delta
-                        vm.move(if (resize) hit.place(width=(hit.w+total.x/w).coerceAtMost(1f-hit.x),
+                        preview = if (resize) hit.place(width=(hit.w+total.x/w).coerceAtMost(1f-hit.x),
                             height=(hit.h+total.y/h).coerceAtMost(1f-hit.y))
-                            else hit.place(hit.x+total.x/w,hit.y+total.y/h))
+                            else hit.place(hit.x+total.x/w,hit.y+total.y/h)
                     }
                     event.changes.forEach { it.consume() }
                 } while (event.changes.any { it.pressed })
+                val moved = preview
+                preview = null
+                if (moved != null && moved != hit && !transform) {
+                    submitted = moved
+                    vm.move(moved) { if (submitted === moved) submitted = null }
+                }
             }
         }) {
             val scale = minOf(size.width/image.width,size.height/image.height)*zoom
@@ -194,7 +223,9 @@ private fun Field.bounds(width: Float,height: Float) = RectF(x*width,y*height,(x
             canvas.clipRect(0f,0f,size.width,size.height)
             canvas.translate((size.width-w)/2+pan.x,(size.height-h)/2+pan.y)
             canvas.drawBitmap(image,null,RectF(0f,0f,w,h),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-            fields.forEach { field ->
+            fields.forEach { saved ->
+                val field = preview?.takeIf { it.id == saved.id }
+                    ?: submitted?.takeIf { it.id == saved.id } ?: saved
                 val area = field.bounds(w,h)
                 drawField(canvas,field,area)
                 val selected = field.id==vm.selection

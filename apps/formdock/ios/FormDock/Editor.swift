@@ -40,15 +40,18 @@ struct Editor: View {
                         PageCanvas(
                             page: page, fields: draft.fields.filter { $0.page == draft.page }, selection: selected,
                             select: { selected = $0 },
-                            change: { item, start in
+                            change: { item in
                                 guard var next = self.draft,
                                     let i = next.fields.firstIndex(where: { $0.id == item.id })
                                 else { return }
                                 next.fields[i] = item
-                                apply(next, checkpoint: start)
+                                apply(next)
                             }
                         ).id(draft.page).padding(.horizontal, 18).padding(.top, 12)
-                        if let chosen { actions(draft, chosen) }
+                        ZStack {
+                            Color.clear
+                            if let chosen { actions(draft, chosen) }
+                        }.frame(height: 48)
                     }.padding(.bottom, 10).background { GridPaper().background(Color.subtle) }
                 } else {
                     Spacer()
@@ -323,12 +326,10 @@ struct Editor: View {
         next.duplicate(chosen, pages: pages)
         apply(next)
     }
-    func apply(_ next: Draft, checkpoint: Bool = true) {
+    func apply(_ next: Draft) {
         guard let previous = draft, model.commit(next) else { return }
-        if checkpoint {
-            undo.append(previous.fields)
-            if undo.count > 60 { undo.removeFirst() }
-        }
+        undo.append(previous.fields)
+        if undo.count > 60 { undo.removeFirst() }
         redo = []
     }
     func history(back: Bool) {
@@ -403,7 +404,13 @@ struct Checklist: View {
                             do {
                                 file = try await model.export(draft, pro: store.pro)
                                 completed()
-                            } catch { self.error = localized("verifyError") }
+                            } catch Failure.verification {
+                                self.error = localized("verifyError")
+                            } catch Failure.damaged {
+                                self.error = localized("damaged")
+                            } catch {
+                                self.error = localized("saveError")
+                            }
                         }
                     } label: {
                         Text(localized("confirm")).slab()

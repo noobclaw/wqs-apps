@@ -86,4 +86,5 @@
     <string name="used">無料の透かしなしPDF %1$d/2 件使用済み</string>
     <string name="vault">項目一覧</string>
     <string name="verify">確認して出力</string>
+    <string name="locked_pdf">このPDFはパスワードで保護されています。保護を解除したコピーを選んでください。</string>
 </resources>

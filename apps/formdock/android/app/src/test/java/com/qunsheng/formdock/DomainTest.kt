@@ -1,6 +1,7 @@
 package com.qunsheng.formdock
 
 import com.qunsheng.formdock.export.CertificateScan
+import com.qunsheng.formdock.export.PdfFlattener
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -44,6 +45,12 @@ class DomainTest {
         assertTrue(Inspection(4,entries+Field(4,signature=signature)).ready)
     }
 
+    @Test fun exportScaleTracksPageBudgetAtBothBoundaries() {
+        for ((count, scale) in listOf(1 to 2.5f, 10 to 2.5f, 11 to 2f, 25 to 2f, 26 to 1.5f, 35 to 1.5f)) {
+            assertEquals(scale, PdfFlattener.exportScale(count), 0f)
+        }
+    }
+
     @Test fun TC_PDF_02_bothMarkersEvenAcrossReadBoundaries() {
         val scan=CertificateScan()
         scan.accept("%PDF /Type /Si".encodeToByteArray())
@@ -74,7 +81,9 @@ class DomainTest {
         assertFalse(eligible(error=true))
         assertFalse(eligible(wall=true))
         assertFalse(eligible(count=1))
-        assertFalse(eligible(count=3))
+        assertTrue(eligible(count=3))
+        assertFalse(eligible(2592000000L,1,count=3))
+        assertTrue(eligible(2592000001L,1,count=3))
         assertFalse(eligible(fresh=false))
         assertFalse(eligible(2592000000L,1))
         assertTrue(eligible(2592000001L,1))

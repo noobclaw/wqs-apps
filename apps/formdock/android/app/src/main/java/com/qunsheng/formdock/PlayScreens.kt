@@ -92,6 +92,7 @@ val languages = linkedMapOf("en" to "English","zh-Hant" to "繁體中文","zh-CN
 
 @Composable fun PaywallScreen(vm: Workspace, activity: Activity) {
     val play = vm.billing
+    LaunchedEffect(Unit) { play.refresh() }
     LaunchedEffect(play.pro) { if (play.pro && vm.screen==Screen.PRO) vm.back() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(15.dp)) {
@@ -135,7 +136,8 @@ val languages = linkedMapOf("en" to "English","zh-Hant" to "繁體中文","zh-CN
             }
         }
         Text(tr(R.string.promise),color=colors.onSurfaceVariant,textAlign=TextAlign.Center)
-        Button({ play.unlock(activity) },Modifier.fillMaxWidth().heightIn(min=54.dp),shape=corner) {
+        Button({ play.unlock(activity) },Modifier.fillMaxWidth().heightIn(min=54.dp),
+            enabled=!play.purchasing && !play.pro,shape=corner) {
             Text(tr(R.string.unlock),fontSize=17.sp)
         }
         if (large) {

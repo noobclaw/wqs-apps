@@ -1,7 +1,10 @@
 package com.qunsheng.formdock
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -10,6 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.ByteArrayOutputStream
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=35)
@@ -59,6 +63,65 @@ class NativePdfTest {
         assertTrue(runCatching { PdfFlattener.export(file,draft,file) }.isFailure)
         assertArrayEquals(original,file.readBytes())
         folder.deleteRecursively()
+    }
+
+    @Test fun thirtyFivePagesUseOpaqueBudgetWithSelectableTextAndSharpInk() {
+        val folder = File(app.cacheDir,uid())
+        try {
+            val sources = Sources(folder)
+            val bytes = ByteArrayOutputStream()
+            val document = PdfDocument()
+            try {
+                for (n in 1..35) {
+                    val page = document.startPage(PdfDocument.PageInfo.Builder(612,792,n).create())
+                    try {
+                        page.canvas.drawRect(20f,10f,30f,780f,Paint())
+                        page.canvas.drawRect(50f,750f,100f,770f,Paint())
+                    } finally { document.finishPage(page) }
+                }
+                document.writeTo(bytes)
+            } finally { document.close() }
+            val original = sources.importPdf(bytes.toByteArray().inputStream(),"scan.pdf")
+            val source = sources.original(original.hash)
+            val scale = PdfFlattener.exportScale(original.pages)
+            assertEquals(1.5f, scale, 0f)
+            source.readerPdf().use { pdf ->
+                pdf.openPage(34).use { page ->
+                    val bg = page.raster(scale,true)
+                    try {
+                        assertEquals(Bitmap.Config.RGB_565,bg.config)
+                        assertFalse(bg.hasAlpha())
+                        assertEquals(918,bg.width)
+                        assertEquals(1188,bg.height)
+                        assertTrue(bg.byteCount <= 2200000)
+                        assertEquals(Color.WHITE,bg.getPixel(500,500))
+                        for (y in 20..1160) assertTrue(Color.red(bg.getPixel(37,y)) < 60)
+                        assertTrue(Color.red(bg.getPixel(110,1140)) < 60)
+                    } finally { bg.recycle() }
+                }
+            }
+            val pen = Signature("Ink",Ink.BLUE,listOf(listOf(Point(.1f,.5f),Point(.9f,.5f))),false)
+            val signed = original.copy(fields=listOf(Field(35,"Zoë 東京",h=.018f),
+                Field(35,signature=pen,x=.25f,y=.6f,w=.5f,h=.1f)))
+            val target = File(folder,"signed.pdf")
+            PdfFlattener.export(source,signed,target)
+            assertArrayEquals(bytes.toByteArray(),source.readBytes())
+            target.readerPdf().use { output ->
+                assertEquals(35,output.pageCount)
+                output.openPage(34).use { page ->
+                    val text = page.textContents.joinToString("") { it.text }.filterNot { it.isWhitespace() }
+                    assertTrue(text.contains("Zoë東京"))
+                    val zoom = page.raster(4f,false)
+                    try {
+                        val center = (zoom.height*.65f).toInt()
+                        val column = (center-10..center+10).map { zoom.getPixel(zoom.width/2,it) }
+                        assertTrue(column.any { Color.blue(it) > Color.red(it)+50 })
+                        assertTrue(column.count { Color.red(it) in 60..220 } <= 2)
+                        assertTrue(Color.red(zoom.getPixel(300,3040)) < 60)
+                    } finally { zoom.recycle() }
+                }
+            }
+        } finally { folder.deleteRecursively() }
     }
 
     @Test fun TC_PDF_02_demoInspectionAndCertificate() {

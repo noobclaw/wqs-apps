@@ -15,6 +15,7 @@ import SwiftUI
     }
 
     init() {
+        Task.detached(priority: .utility) { Disk.sweepTemporaryFiles() }
         var folder = URL.applicationSupportDirectory.appendingPathComponent("FormDock")
         #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-uitest") {
@@ -132,8 +133,13 @@ struct Dock: View {
                         pending = nil
                         importing = true
                         Task {
-                            defer { importing = false }
-                            do { open(try await model.importPDF(url), 0) } catch {
+                            defer {
+                                Disk.removeInboxCopy(url)
+                                importing = false
+                            }
+                            do { open(try await model.importPDF(url), 0) } catch Failure.locked {
+                                model.error = localized("locked_pdf")
+                            } catch {
                                 model.error = localized("invalidPDF")
                             }
                         }

@@ -86,7 +86,8 @@
 "saveError" = "Couldn’t save. Check free space and try again.";
 "damaged" = "Couldn’t verify local data. No changes were made.";
 "invalidPDF" = "Choose a valid, unlocked PDF that allows editing and printing.";
-"verifyError" = "Couldn’t verify the PDF. Include readable text and try again. No export was counted.";
+"locked_pdf" = "This PDF is password-protected. Choose an unlocked copy.";
+"verifyError" = "Couldn’t verify the PDF. No export was counted.";
 "used" = "Free watermark-free PDFs used";
 "headline" = "Pay Once.\nOwn Forever.";
 "benefit0" = "Unlimited Flattened PDF Exports";

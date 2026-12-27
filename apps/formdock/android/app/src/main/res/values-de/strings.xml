@@ -86,4 +86,5 @@
     <string name="used">%1$d/2 kostenlose PDFs ohne Wasserzeichen genutzt</string>
     <string name="vault">Feldarchiv</string>
     <string name="verify">Prüfen &amp; Export</string>
+    <string name="locked_pdf">Diese PDF-Datei ist passwortgeschützt. Wähle eine entsperrte Kopie.</string>
 </resources>

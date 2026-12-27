@@ -86,7 +86,8 @@
 "saveError" = "无法保存，请检查可用空间后重试。";
 "damaged" = "无法验证本地数据，未做更改。";
 "invalidPDF" = "请选择有效、未锁定且允许编辑和打印的 PDF。";
-"verifyError" = "无法验证 PDF。请加入可读文字后重试，未扣次数。";
+"locked_pdf" = "此 PDF 受密码保护。请选择已解锁的副本。";
+"verifyError" = "无法验证 PDF。未扣除导出次数。";
 "used" = "份免费无水印 PDF 已使用";
 "headline" = "一次付费。\n永久拥有。";
 "benefit0" = "无限导出展平 PDF";

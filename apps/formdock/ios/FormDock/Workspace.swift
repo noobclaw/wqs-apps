@@ -13,7 +13,7 @@ import SwiftUI
     }
     let root: URL
     private var ledgerFile: URL { root.appendingPathComponent("ledger.json") }
-    var vaultFile: URL { root.appendingPathComponent("vault.json") }
+    private var vaultFile: URL { root.appendingPathComponent("vault.json") }
     private func file(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".draft") }
     func source(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".pdf") }
     func draft(_ id: UUID) -> Draft? { drafts.first { $0.id == id } }
@@ -114,6 +114,20 @@ import SwiftUI
 
     func restore(_ data: Data) throws { vault = try Vault.restore(data, to: vaultFile) }
 
+    func backupCopy() throws -> URL {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let copy = folder.appendingPathComponent("FormDock-Vault.json")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            try fm.copyItem(at: vaultFile, to: copy)
+            return copy
+        } catch {
+            try? fm.removeItem(at: folder)
+            throw error
+        }
+    }
+
     func export(_ draft: Draft, pro: Bool) async throws -> URL {
         guard available, !busy, ledger.allowed(draft.id, pro: pro) else { throw Failure.limit }
         busy = true
@@ -129,10 +143,10 @@ import SwiftUI
             try await Task.detached(priority: .userInitiated) {
                 try PDFEngine.flatten(draft, source: original, to: output)
             }.value
-            guard self.draft(draft.id) == draft else { throw Failure.damaged }
             var next = ledger
             try next.record(draft.id, pro: pro, file: ledgerFile) {
-                try PDFEngine.verify(output, count: draft.count)
+                // flatten already verified the file on the worker. Only charge the exported revision.
+                guard self.draft(draft.id) == draft else { throw Failure.damaged }
             }
             ledger = next
             var finished = draft

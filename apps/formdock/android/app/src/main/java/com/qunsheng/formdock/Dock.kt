@@ -31,8 +31,8 @@ import java.util.Date
 @Composable fun Dock(vm: Workspace, importFile: () -> Unit) {
     var filter by remember { mutableIntStateOf(0) }
     val docs = vm.docs
-    val active = docs.first()
-    val info = active.inspection
+    val active = docs.firstOrNull()
+    var deleting by remember { mutableStateOf<Draft?>(null) }
     val groups = listOf(docs, docs.filterNot { it.inspection.ready }, docs.filter { it.inspection.ready },
         docs.filter { it.inspection.hasSignature })
     val labels = listOf(R.string.all,R.string.needs,R.string.ready,R.string.signed)
@@ -44,7 +44,8 @@ import java.util.Date
             Tool(Icons.Outlined.Settings,tr(R.string.settings)) { vm.push(Screen.SETTINGS) }
         }
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=18.dp,vertical=6.dp)) {
-            item {
+            if (active != null) item {
+                val info = active.inspection
                 Surface(Modifier.fillMaxWidth(),shape=panel,shadowElevation=2.dp) {
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -107,10 +108,15 @@ import java.util.Date
                             else -> R.string.needs
                         }),color=color,fontSize=12.sp)
                     }
-                    Icon(Icons.Outlined.ChevronRight,null,tint=colors.onSurfaceVariant)
+                    Tool(Icons.Outlined.Delete,tr(R.string.delete),vm.pendingEdits==0) { deleting=doc }
                 }
                 HorizontalDivider(color=colors.outlineVariant)
             }
+        }
+        deleting?.let { doc ->
+            AlertDialog(onDismissRequest={ deleting=null },title={ Text(tr(R.string.delete)+" · "+doc.name) },
+                confirmButton={ TextButton({ deleting=null; vm.deleteDocument(doc) }) { Text(tr(R.string.delete)) } },
+                dismissButton={ TextButton({ deleting=null }) { Text(tr(R.string.cancel)) } })
         }
         Surface(shadowElevation=3.dp) {
             val stackButtons = large || LocalConfiguration.current.screenWidthDp < 360

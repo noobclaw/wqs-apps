@@ -86,4 +86,5 @@
     <string name="used">已用 %1$d/2 份免费无水印 PDF</string>
     <string name="vault">字段库</string>
     <string name="verify">核验并导出</string>
+    <string name="locked_pdf">此 PDF 受密码保护。请选择已解锁的副本。</string>
 </resources>

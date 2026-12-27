@@ -1,7 +1,7 @@
 import Photos
 import SwiftUI
 
-struct CardStats {
+struct CardStats: Equatable {
     let count: Int
     let rate: Int
     let reused: Int
@@ -74,6 +74,7 @@ struct ShareCardView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.openURL) var openURL
     @State private var hidden = true
+    @State private var image: UIImage?
     @State private var share: SharedPNG?
     @State private var denied = false
     @State private var message: String?
@@ -82,13 +83,12 @@ struct ShareCardView: View {
         let id = UUID()
         let url: URL
     }
-    var card: SummaryCard { SummaryCard(stats: CardStats(model.drafts, hidden: hidden)) }
-
     var body: some View {
+        let stats = CardStats(model.drafts, hidden: hidden)
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    if let image = card.render() {
+                    if let image {
                         Image(uiImage: image).resizable().scaledToFit().clipShape(
                             RoundedRectangle(cornerRadius: 14)
                         )
@@ -103,6 +103,9 @@ struct ShareCardView: View {
                     Button(localized("photos"), systemImage: "photo") { Task { await save() } }.disabled(saving)
                 }.padding(18)
             }.background(Color.subtle).navigationTitle(localized("share")).navigationBarTitleDisplayMode(.inline)
+                .onChange(of: stats, initial: true) { _, current in
+                    image = SummaryCard(stats: current).render()
+                }
                 .toolbar { Button(localized("done")) { dismiss() }.accessibilityIdentifier("done") }
                 .sheet(item: $share) { Activity(items: [$0.url]) }
                 .alert(localized("denied"), isPresented: $denied) {
@@ -113,7 +116,7 @@ struct ShareCardView: View {
     }
     func send() {
         do {
-            guard let bytes = card.render()?.pngData() else { throw Failure.invalid }
+            guard let bytes = image?.pngData() else { throw Failure.invalid }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent("FormDock.png")
@@ -124,7 +127,7 @@ struct ShareCardView: View {
     func save() async {
         saving = true
         defer { saving = false }
-        guard let bytes = card.render()?.pngData() else {
+        guard let bytes = image?.pngData() else {
             message = localized("saveError")
             return
         }

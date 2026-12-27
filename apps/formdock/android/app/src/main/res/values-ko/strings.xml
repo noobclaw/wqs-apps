@@ -86,4 +86,5 @@
     <string name="used">워터마크 없는 무료 PDF %1$d/2개 사용</string>
     <string name="vault">필드 보관함</string>
     <string name="verify">확인 및 내보내기</string>
+    <string name="locked_pdf">비밀번호로 보호된 PDF입니다. 잠금이 해제된 사본을 선택하세요.</string>
 </resources>

@@ -122,7 +122,10 @@ class MainActivity : ComponentActivity() {
     }
 
     fun printCopy(file:File,doc:Draft) {
-        val manager = requireNotNull(getSystemService(PrintManager::class.java))
+        val manager = getSystemService(PrintManager::class.java) ?: run {
+            vm.notice = R.string.failed
+            return
+        }
         val adapter = object : PrintDocumentAdapter() {
             lateinit var job: PrintJob
             override fun onLayout(oldAttributes:PrintAttributes?,newAttributes:PrintAttributes,
@@ -158,7 +161,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        adapter.job=requireNotNull(manager.print(file.name,adapter,null))
+        val job = manager.print(file.name,adapter,null)
+        if (job == null) vm.notice = R.string.failed else adapter.job = job
     }
 
     suspend fun review() {
@@ -204,7 +208,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     when(vm.screen) {
-        Screen.DOCK -> if (vm.docs.isNotEmpty()) Dock(vm) { open.launch(arrayOf("application/pdf")) }
+        Screen.DOCK -> if (vm.loaded) Dock(vm) { open.launch(arrayOf("application/pdf")) }
             else if (!vm.busy) Text(tr(R.string.failed))
         Screen.EDIT -> Editor(vm)
         Screen.SIGN -> SignScreen(vm)

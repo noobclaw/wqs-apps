@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qunsheng.formdock.R
 import com.qunsheng.formdock.export.PdfFlattener
+import com.qunsheng.formdock.export.LockedPdf
 import com.qunsheng.formdock.export.Sources
 import com.qunsheng.formdock.export.lease
 import com.qunsheng.formdock.export.sha256
@@ -18,7 +19,10 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.Executors
+
+private val EMPTY_DIGEST = ByteArray(0).inputStream().sha256()
 
 object AppConfig {
     const val PRODUCT = "com.qunsheng.formdock.pro_unlock"
@@ -49,6 +53,8 @@ class Workspace(
     val screen get() = stack.last()
     var docs by mutableStateOf(emptyList<Draft>())
         private set
+    var loaded by mutableStateOf(false)
+        private set
     var vault by mutableStateOf(Vault(1, emptyList(), emptyList()))
         private set
     var receipts by mutableStateOf(emptySet<String>())
@@ -75,12 +81,16 @@ class Workspace(
             File(app.cacheDir, "share").listFiles()?.filter {
                 it.lastModified() < System.currentTimeMillis() - 86_400_000L
             }?.forEach { it.deleteRecursively() }
-            val drafts = store.load().ifEmpty { listOf(sources.lease().also(store::save)) }
-            Triple(drafts, store.vault(), store.receipts().toSet())
-        }) { (loaded, library, exports) ->
-            docs = loaded
+            val existing = store.load()
+            val drafts = if (existing.isEmpty() && !store.hasVault()) {
+                listOf(sources.lease().also(store::save))
+            } else existing
+            Triple(drafts, store.loadOrSeedVault(app.getString(R.string.personal)), store.receipts().toSet())
+        }) { (documents, library, exports) ->
+            docs = documents
             vault = library
             receipts = exports
+            loaded = true
         }
     }
 
@@ -102,9 +112,9 @@ class Workspace(
                 done(result)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 busy = false
-                notice = R.string.failed
+                notice = if (e is LockedPdf) R.string.locked_pdf else R.string.failed
             }
         }
     }
@@ -148,8 +158,24 @@ class Workspace(
         selection = null
     }
 
+    fun deleteDocument(doc: Draft) {
+        if (screen != Screen.DOCK || pendingEdits != 0) return
+        task({
+            store.deleteDocument(doc.hash)
+            revisions.remove(doc.hash)
+            // Remove only the private copy. Keep receipts and external URI protections.
+            val local = sources.original(doc.hash)
+            !local.exists() || local.delete()
+        }) { removed ->
+            docs = docs.filterNot { it.hash == doc.hash }
+            undo = emptyList()
+            redo = emptyList()
+            if (!removed) notice = R.string.failed
+        }
+    }
+
     // Commits are serialized, never debounced. Publish only SQLite-committed revisions.
-    private fun commit(change: (List<Field>) -> List<Field>, history: Int = 0) {
+    private fun commit(change: (List<Field>) -> List<Field>, history: Int = 0, settled: () -> Unit = {}) {
         val hash = draft.hash
         pendingEdits++
         viewModelScope.launch {
@@ -171,8 +197,14 @@ class Workspace(
                         redo = if (history == 1) redo.dropLast(1) else emptyList()
                     }
                 }
-            } catch (_: Exception) { notice = R.string.failed }
-            finally { pendingEdits-- }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice = R.string.failed
+            } finally {
+                pendingEdits--
+                settled()
+            }
         }
     }
     private val revisions = mutableMapOf<String, Draft>()
@@ -195,7 +227,8 @@ class Workspace(
         })
         stack = stack.takeWhile { it != Screen.EDIT } + Screen.EDIT
     }
-    fun move(f: Field) = commit({ rows -> rows.map { if (it.id == f.id) f else it } })
+    fun move(f: Field, settled: () -> Unit = {}) =
+        commit({ rows -> rows.map { if (it.id == f.id) f else it } }, settled = settled)
     fun delete(f: Field) {
         selection = null
         commit({ rows -> rows.filterNot { it.id == f.id } })
@@ -208,13 +241,37 @@ class Workspace(
     fun saveVault(new: Vault, then: () -> Unit = {}) {
         task({ store.restore(new.encode()) }) { vault = it; then() }
     }
+    private fun writeDocument(uri: Uri, length: Long, source: () -> InputStream) {
+        require(!prefs.contains("source:$uri") && length > 0)
+        val written = requireNotNull(resolver.openOutputStream(uri, "w")).use { out ->
+            val count = source().use { it.copyTo(out) }
+            out.flush()
+            count
+        }
+        check(written == length)
+        // Cloud providers may grant write-only access or defer visibility until upload.
+        val local = uri.scheme == "file" || uri.authority in setOf(
+            "${app.packageName}.files", "com.android.externalstorage.documents",
+            "com.android.providers.downloads.documents", "com.android.providers.media.documents"
+        )
+        val digest = try {
+            resolver.openInputStream(uri)?.use { it.sha256() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (local) throw e
+            null
+        }
+        if (local || (digest != null && digest != EMPTY_DIGEST)) {
+            check(digest == source().use { it.sha256() })
+        }
+    }
+
     fun backup(uri: Uri) {
         val data = pendingBackup ?: return
         task({
-            require(!prefs.contains("source:$uri"))
             val bytes = data.encode().encodeToByteArray()
-            requireNotNull(resolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
-            check(requireNotNull(resolver.openInputStream(uri)).use { it.sha256() } == bytes.inputStream().sha256())
+            writeDocument(uri, bytes.size.toLong()) { bytes.inputStream() }
         }) { notice = R.string.saved }
     }
     fun restore(uri: Uri) {
@@ -235,14 +292,11 @@ class Workspace(
             try {
                 PdfFlattener.export(sources.original(snapshot.hash), snapshot, file)
                 if (destination != null) {
-                    require(!prefs.contains("source:$destination"))
-                    requireNotNull(resolver.openOutputStream(destination, "wt")).use { out ->
-                        file.inputStream().use { it.copyTo(out) }
-                    }
-                    check(file.sha256() == requireNotNull(resolver.openInputStream(destination)).use { it.sha256() })
+                    writeDocument(destination, file.length()) { file.inputStream() }
+                    folder.deleteRecursively()
                 }
                 file
-            } catch (e: Exception) { file.delete(); throw e }
+            } catch (e: Exception) { folder.deleteRecursively(); throw e }
         }) { file ->
             if (destination != null) complete(snapshot) else deliver(file)
         }
@@ -258,7 +312,11 @@ class Workspace(
                     notice == R.string.failed, screen == Screen.PRO)
                 notice = R.string.saved
                 if (screen == Screen.VERIFY && draft.hash == doc.hash) back()
-            } catch (_: Exception) { notice = R.string.failed }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice = R.string.failed
+            }
         }
     }
     override fun onCleared() {

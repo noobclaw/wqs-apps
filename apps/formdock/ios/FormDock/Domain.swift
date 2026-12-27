@@ -168,6 +168,29 @@ struct Ledger: Codable, Equatable {
 }
 
 enum Disk {
+    static func sweepTemporaryFiles(in folder: URL = FileManager.default.temporaryDirectory) {
+        let fm = FileManager.default
+        let cutoff = Date().addingTimeInterval(-86400)
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
+        guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+        else { return }
+        for item in items where UUID(uuidString: item.lastPathComponent) != nil {
+            guard let modified = try? item.resourceValues(forKeys: keys).contentModificationDate,
+                modified < cutoff else { continue }
+            try? fm.removeItem(at: item)
+        }
+    }
+
+    // The picker imports as a copy. Never unlink an external document or a saved original.
+    static func removeInboxCopy(_ url: URL) {
+        let fm = FileManager.default
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().path
+        let inbox = URL.documentsDirectory.appendingPathComponent("Inbox").resolvingSymlinksInPath().path
+        let temp = fm.temporaryDirectory.resolvingSymlinksInPath().path
+        guard url.isFileURL, parent == inbox || parent == temp || parent.hasPrefix(temp + "/") else { return }
+        try? fm.removeItem(at: url)
+    }
+
     static func save<T: Encodable>(_ value: T, to url: URL) throws {
         let data = try JSONEncoder().encode(value)
         #if os(iOS)

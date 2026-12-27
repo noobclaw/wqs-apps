@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var model: Workspace
     @EnvironmentObject var store: Store
-    @Environment(\.requestReview) var requestReview
+    @Environment(\.openURL) var openURL
     @Environment(\.dismiss) var dismiss
     @AppStorage("ink") var ink = Ink.black.rawValue
     @AppStorage("dateFormat") var format = "MM/dd/yyyy"
@@ -13,6 +13,11 @@ struct SettingsView: View {
     @State private var pro = false
     @State private var backup = false
     @State private var languages = false
+
+    static func rate(using openURL: OpenURLAction) {
+        let id = Bundle.main.object(forInfoDictionaryKey: "APP_STORE_ID") as? String ?? "6852371761"
+        if let url = URL(string: "https://apps.apple.com/app/id\(id)?action=write-review") { openURL(url) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -59,7 +64,7 @@ struct SettingsView: View {
                     Button(localized("backup"), systemImage: "arrow.triangle.2.circlepath") { backup = true }
                 }
                 Section {
-                    Button(localized("rate"), systemImage: "star") { requestReview() }
+                    Button(localized("rate"), systemImage: "star") { Self.rate(using: openURL) }
                     Link(destination: feedback) { Label(localized("feedback"), systemImage: "envelope") }
                     NavigationLink(localized("licenses")) {
                         ScrollView {
@@ -99,32 +104,42 @@ struct SettingsView: View {
 }
 
 struct BackupView: View {
+    private struct Snapshot: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
     @EnvironmentObject var model: Workspace
     @Environment(\.dismiss) var dismiss
-    @State private var export = false
+    @State private var backup: Snapshot?
     @State private var picker = false
+    @State private var picked: URL?
     @State private var candidate: Data?
     @State private var message: String?
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Button(localized("backupExport"), systemImage: "square.and.arrow.up") { export = true }
+                    Button(localized("backupExport"), systemImage: "square.and.arrow.up") {
+                        do {
+                            backup = Snapshot(url: try model.backupCopy())
+                        } catch { message = localized("saveError") }
+                    }
                     Button(localized("backupImport"), systemImage: "square.and.arrow.down") { picker = true }
                 } footer: {
                     Text(localized("sensitive"))
                 }
             }.navigationTitle(localized("backup")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button(localized("done")) { dismiss() } }
-                .sheet(isPresented: $export) { Activity(items: [model.vaultFile]) }
-                .sheet(isPresented: $picker) {
+                .sheet(item: $backup) { snapshot in
+                    Activity(items: [snapshot.url]).onDisappear {
+                        try? FileManager.default.removeItem(at: snapshot.url.deletingLastPathComponent())
+                    }
+                }
+                .sheet(isPresented: $picker, onDismiss: prepareRestore) {
                     PickerController(type: .json) { file in
+                        picked = file
                         picker = false
-                        do {
-                            let bytes = try Data(contentsOf: file)
-                            try JSONDecoder().decode(Vault.self, from: bytes).validate()
-                            candidate = bytes
-                        } catch { message = localized("invalidBackup") }
                     }
                 }
                 .confirmationDialog(
@@ -142,6 +157,16 @@ struct BackupView: View {
                     }
                 }.notice($message)
         }
+    }
+    private func prepareRestore() {
+        guard let file = picked else { return }
+        picked = nil
+        defer { Disk.removeInboxCopy(file) }
+        do {
+            let bytes = try Data(contentsOf: file)
+            try JSONDecoder().decode(Vault.self, from: bytes).validate()
+            candidate = bytes
+        } catch { message = localized("invalidBackup") }
     }
 }
 

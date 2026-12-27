@@ -86,7 +86,8 @@
 "saveError" = "無法儲存，請檢查空間後再試。";
 "damaged" = "無法驗證本機資料，未做變更。";
 "invalidPDF" = "請選擇有效、未鎖定且允許編輯及列印的 PDF。";
-"verifyError" = "無法驗證 PDF。請加入可讀文字後再試，未扣次數。";
+"locked_pdf" = "這份 PDF 受密碼保護。請選擇已解鎖的副本。";
+"verifyError" = "無法驗證 PDF。未扣除匯出次數。";
 "used" = "份免費無浮水印 PDF 已使用";
 "headline" = "一次付費。\n永久擁有。";
 "benefit0" = "無限匯出展平 PDF";

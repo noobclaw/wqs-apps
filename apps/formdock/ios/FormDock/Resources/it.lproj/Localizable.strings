@@ -86,7 +86,8 @@
 "saveError" = "Salvataggio non riuscito. Controlla lo spazio libero.";
 "damaged" = "Dati locali non verificabili. Nessuna modifica.";
 "invalidPDF" = "Scegli un PDF valido e sbloccato che consenta modifica e stampa.";
-"verifyError" = "Verifica PDF fallita. Aggiungi testo leggibile. Nessuna esportazione conteggiata.";
+"locked_pdf" = "Questo PDF è protetto da password. Seleziona una copia sbloccata.";
+"verifyError" = "Verifica PDF non riuscita. Nessuna esportazione conteggiata.";
 "used" = "PDF gratuiti senza filigrana usati";
 "headline" = "Paghi una volta.\nÈ tuo per sempre.";
 "benefit0" = "Esportazioni PDF illimitate";

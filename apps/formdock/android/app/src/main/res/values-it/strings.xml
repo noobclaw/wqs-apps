@@ -86,4 +86,5 @@
     <string name="used">%1$d/2 PDF gratuiti senza filigrana usati</string>
     <string name="vault">Campi</string>
     <string name="verify">Verifica ed esporta</string>
+    <string name="locked_pdf">Questo PDF è protetto da password. Seleziona una copia sbloccata.</string>
 </resources>
