@@ -180,9 +180,17 @@ private struct Granule {
     }
 
     static func fit(_ x:[Double],_ bands:[Int],_ budget:Int)->Granule {
-        let floors=(0..<22).map { b -> Int in
-            let peak=x[bands[b]..<bands[b+1]].reduce(0.0){max($0,abs($1))}
-            return max(0,Int(ceil(210+4*log2(max(peak,1e-20))-16*log2(8191)/3)))
+        let quantizerRange: Double = 16.0 * log2(8191.0) / 3.0
+        var floors = [Int](repeating: 0, count: 22)
+        for b in 0..<22 {
+            var peak: Double = 0.0
+            for i in bands[b]..<bands[b + 1] {
+                peak = max(peak, abs(x[i]))
+            }
+            let logPeak: Double = log2(max(peak, 1e-20))
+            let gain: Double = 210.0 + 4.0 * logPeak
+            let minimumGain: Int = Int(ceil(gain - quantizerRange))
+            floors[b] = max(0, minimumGain)
         }
         var low=max(0,floors.max()!-60), high=255
         while low<high {

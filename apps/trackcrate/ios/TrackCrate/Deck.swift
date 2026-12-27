@@ -312,11 +312,17 @@ struct Deck:View {
         }.panel()
         Text(l("integrity")).font(.headline)
         if let r=row.report {
+            let direct = r.passthrough ? " · \(l("direct"))" : ""
+            let verified = "✓ \(l("verified"))\(direct)"
+            let bytes = Double(r.bytes)
+            let kbps = Int((bytes * 0.008 / r.seconds).rounded())
+            let rms = String(format:"%.3f",r.rms)
+            let integrity = "✓ \(l("integrity")) · RMS \(rms)"
             VStack(alignment:.leading,spacing:10) {
-                Text("✓ "+l("verified")+(r.passthrough ? " · "+l("direct"):"")).pill(.mintCheck)
-                Text("\(r.kind.rawValue.uppercased()) · \(Int((Double(r.bytes)*0.008/r.seconds).rounded())) kbps · \(timeLabel(r.seconds)) · \(mb(Double(r.bytes)))").monospacedDigit()
+                Text(verified).pill(.mintCheck)
+                Text("\(r.kind.rawValue.uppercased()) · \(kbps) kbps · \(timeLabel(r.seconds)) · \(mb(bytes))").monospacedDigit()
                 Divider()
-                Text("✓ "+l("integrity")+" · RMS "+String(format:"%.3f",r.rms)).font(.caption.monospacedDigit()).foregroundStyle(Color.mintCheck)
+                Text(integrity).font(.caption.monospacedDigit()).foregroundStyle(Color.mintCheck)
             }.panel()
         } else if row.failed {Text(l("failed")).foregroundStyle(.red)}
         else {action("extract"){s.run(pro:store.pro)}}
