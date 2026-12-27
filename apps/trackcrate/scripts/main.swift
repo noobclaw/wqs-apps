@@ -91,7 +91,23 @@ func stress(_ portable:Bool)throws {
     print("12 serial items, 11 successes, repaired #4, 12 archived")
 }
 do {
-    if CommandLine.arguments.contains("--portable") {
+    if CommandLine.arguments.contains("--quality") {
+        try MP3Quality.check(root) {url in
+            guard let binary=ProcessInfo.processInfo.environment["TRACKCRATE_FFMPEG"] else {
+                return try MP3Quality.nativePCM(url)
+            }
+            // Explicit alternative for CI hosts without an AudioComponent registry.
+            let task=Process(), pipe=Pipe()
+            task.executableURL=URL(fileURLWithPath:binary)
+            task.arguments=["-v","error","-i",url.path,"-af","pan=mono|c0=c0","-f","f32le","-"]
+            task.standardOutput=pipe
+            try task.run()
+            let pcm=pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus==0 else {throw Failure.damaged}
+            return pcm.withUnsafeBytes {Array($0.bindMemory(to:Float.self))}
+        }
+    } else if CommandLine.arguments.contains("--portable") {
         for (i,url) in samples.enumerated() {
             for track in try Engine.inspect(url) {
                 // Exercise the validation reader initializer even without a decoder service.

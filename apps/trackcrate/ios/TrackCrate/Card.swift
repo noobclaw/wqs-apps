@@ -3,7 +3,7 @@ import UIKit
 
 func mb(_ size:Double)->String { String(format:size<1e6 ? "%.3f MB":"%.1f MB",size/1e6) }
 func timeLabel(_ seconds:Double)->String {String(format:"%02d:%02d",Int(seconds)/60,Int(seconds)%60)}
-struct Payload {
+struct Payload:Equatable {
     let source:Double, result:Double, peaks:[Double], names:String, formats:String, completed:Bool
     var change:Int {source>0 ? Int(((result/source-1)*100).rounded()) : 0}
     var percent:String { String(format:"%+d%%",change) }

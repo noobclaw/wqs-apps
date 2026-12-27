@@ -44,3 +44,4 @@
 "cancel" = "取消";
 "preview" = "預覽";
 "increase" = "體積增加";
+"price_retry" = "無法取得價格，請再試一次";

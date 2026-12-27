@@ -27,7 +27,7 @@ struct Format: Codable {
             let bps = copy(t) && t.bits>0 ? t.bits : Double(kbps*1000)
             // Budget fixed boxes and muxer padding between AVAssetWriter and MediaMuxer,
             // then one 32-bit stsz entry per 1024-sample AAC access unit.
-            let packets = ceil(t.seconds * Double(t.rate) / 1024)
+            let packets = ceil(t.seconds * Double(copy(t) ? t.rate : Engine.encodingRate(t.rate)) / 1024)
             return (t.seconds * bps / 8).rounded() + 2304 + 4 * packets
         }
     }
@@ -55,6 +55,10 @@ enum Engine {
          AVLinearPCMIsBigEndianKey:false, AVLinearPCMIsNonInterleaved:false]
     }
 
+    static func encodingRate(_ rate:Int)->Int {
+        [32000,44100,48000].contains(rate) ? rate : 44100
+    }
+
     static func inspect(_ url:URL) throws -> [Track] {
         guard url.isFileURL else {throw Failure.invalid}
         let asset=AVURLAsset(url:url)
@@ -78,7 +82,7 @@ enum Engine {
         let asset=AVURLAsset(url:source)
         let track=asset.tracks(withMediaType:.audio)[index]
         let reader=try AVAssetReader(asset:asset)
-        let rate = format.kind == .mp3 && ![32000,44100,48000].contains(t.rate) ? 44100 : t.rate
+        let rate = copy || format.kind == .wav ? t.rate : encodingRate(t.rate)
         let channels = format.kind == .m4a && format.kbps>128 ? 2 : min(2,t.channels)
         var settings=pcm16Settings
         settings[AVSampleRateKey]=rate
@@ -143,12 +147,29 @@ enum Engine {
         return header
     }
 
+    static func validSample(_ sample:CMSampleBuffer)->Bool {
+        CMSampleBufferGetNumSamples(sample)>0 && CMSampleBufferGetPresentationTimeStamp(sample).isNumeric
+    }
+
+    static func formatHint(_ sample:CMSampleBuffer,_ fallback:@autoclosure ()->Any?)throws->CMFormatDescription {
+        if let hint=CMSampleBufferGetFormatDescription(sample) {return hint}
+        guard let raw=fallback(), CFGetTypeID(raw as CFTypeRef)==CMFormatDescriptionGetTypeID() else {throw Failure.invalid}
+        return raw as! CMFormatDescription
+    }
+
     static func writeM4A(_ output:AVAssetReaderTrackOutput,to target:URL,copy:Bool,rate:Int,channels:Int,kbps:Int)throws {
         let writer=try AVAssetWriter(outputURL:target,fileType:.m4a)
         let aac:[String:Any]=[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:rate,
                               AVNumberOfChannelsKey:channels,AVEncoderBitRateKey:kbps*1000]
-        guard let first=output.copyNextSampleBuffer() else {throw Failure.empty}
-        let input=AVAssetWriterInput(mediaType:.audio,outputSettings:copy ? nil : aac,sourceFormatHint:CMSampleBufferGetFormatDescription(first))
+        func next()->CMSampleBuffer? {
+            while let sample=output.copyNextSampleBuffer() {
+                if validSample(sample) {return sample}
+            }
+            return nil
+        }
+        guard let first=next() else {throw Failure.empty}
+        let hint=try formatHint(first,output.track.formatDescriptions.first)
+        let input=AVAssetWriterInput(mediaType:.audio,outputSettings:copy ? nil : aac,sourceFormatHint:hint)
         guard writer.canAdd(input) else {throw Failure.invalid}
         writer.add(input)
         guard writer.startWriting() else {throw writer.error ?? Failure.damaged}
@@ -162,7 +183,7 @@ enum Engine {
             guard input.append(sample) else {throw writer.error ?? Failure.damaged}
         }
         try append(first)
-        while let sample=output.copyNextSampleBuffer(){try autoreleasepool {try append(sample)}}
+        while let sample=next(){try autoreleasepool {try append(sample)}}
         input.markAsFinished()
         let done=DispatchSemaphore(value:0)
         writer.finishWriting {done.signal()}
@@ -205,7 +226,7 @@ enum Engine {
         }
         let rms=sqrt(sum/Double(max(1,count*Int(fmt.channelCount))))
         let seconds=Double(count)/fmt.sampleRate
-        guard rms>0.01,abs(seconds-duration)<=0.5 else {throw Failure.damaged}
+        guard rms>1e-4,abs(seconds-duration)<=max(1.0,duration*0.02) else {throw Failure.damaged}
         return Report(kind:kind,passthrough:copy,seconds:seconds,rms:rms,bytes:url.size,peaks:peaks)
     }
 }

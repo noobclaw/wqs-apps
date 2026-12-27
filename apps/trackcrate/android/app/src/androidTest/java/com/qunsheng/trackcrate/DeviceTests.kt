@@ -8,6 +8,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.*
 import android.provider.MediaStore
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
@@ -92,6 +94,118 @@ class MediaTests {
         assertArrayEquals(aac(src,1),aac(File(root,"second.m4a"),0))
         assertArrayEquals(before,digest())
     }
+    @Test fun decodedMp3Quality() {
+        val hz=44100
+        for (tones in listOf(listOf(440),listOf(220,660,1760,4400))) {
+            val source=ShortArray(hz) {i->
+                (tones.sumOf {sin(i*2*PI*it/hz)}*24000/tones.size).toInt().toShort()
+            }
+            val energy=source.sumOf {it.toDouble()*it}
+            for (channels in 1..2) {
+                var baseline=0.0
+                for (kbps in listOf(128,192,320)) {
+                    val file=File(root,"quality-$channels-$kbps.mp3")
+                    file.outputStream().buffered().use {out->
+                        val encoder=LayerIII(hz,kbps,channels,out)
+                        for (v in source) repeat(channels) {encoder.push(v)}
+                        encoder.finish()
+                    }
+                    val decoded=mutableListOf<Short>()
+                    Engine.decodeFirst(file) {pcm,rate,ch->
+                        assertEquals(hz,rate)
+                        while (pcm.remaining()>=2*ch) {
+                            decoded.add(pcm.short)
+                            pcm.position(pcm.position()+2*(ch-1))
+                        }
+                    }
+                    assertTrue(decoded.size>=source.size)
+                    fun error(lag:Int,n:Int,step:Int):Double {
+                        var sum=0.0
+                        for (i in 0 until n step step) {
+                            val e=decoded[i+lag].toDouble()-source[i]
+                            sum+=e*e
+                        }
+                        return sum
+                    }
+                    val lag=(0..min(2304,decoded.size-hz)).minBy {error(it,2048,11)}
+                    val noise=error(lag,hz,1)
+                    val rms=sqrt(noise/hz)/32768
+                    val snr=10*log10(energy/noise)
+                    val label="$tones $channels ch $kbps kbps lag=$lag SNR=$snr RMS=$rms"
+                    if (kbps==128) baseline=rms
+                    if (kbps==192) assertTrue(label,snr>=32)
+                    if (kbps==320) assertTrue(label,snr>=38 && rms<baseline)
+                }
+            }
+        }
+    }
+
+    @Test fun actualDecoderLayoutDrivesEveryEncoder() {
+        for (kind in listOf("mp3","wav","m4a")) {
+            val file=File(root,"layout.$kind")
+            val hz=if (kind=="wav") 48000 else 22050
+            val channels=if (kind=="wav") 2 else 6
+            Engine.encodeDecoded(file,Format(kind,192,false)) {consume->
+                // One second of decoded PCM, deliberately split off frame boundaries
+                // of the *encoder*. In surround the only signal is in the center.
+                var start=0
+                while (start<hz) {
+                    val end=min(hz,start+317)
+                    val bytes=ByteBuffer.allocate((end-start)*channels*2).order(ByteOrder.LITTLE_ENDIAN)
+                    for (i in start until end) repeat(channels) { c->
+                        val v=if (channels==2 || c==2) 14000*sin(440*2*PI*i/hz) else 0.0
+                        bytes.putShort(v.toInt().toShort())
+                    }
+                    bytes.flip()
+                    consume(bytes,hz,channels)
+                    start=end
+                }
+            }
+            val result=Engine.verify(file,kind,false,1.0)
+            assertEquals(1.0,result.seconds,0.12)
+            assertTrue(result.rms>0.05)
+            val ex=MediaExtractor()
+            try {
+                ex.setDataSource(file.path)
+                val fmt=ex.getTrackFormat(0)
+                assertEquals(if (kind=="wav") hz else 44100,fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+                assertEquals(2,fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+            } finally {ex.release()}
+        }
+    }
+
+    @Test fun samplesStayFreeEvenAtQuota() {
+        val rows=List(3) {i->Item.read(File(root,"sample$i.mp4"),"demo").copy(sample=true)}
+        val (done,ok)=Batch(rows).runSerial(root,false)
+        assertTrue(ok)
+        assertEquals(3,done.items.count {it.report!=null})
+        assertEquals(0,done.used)
+        assertEquals(3,done.left)
+        val blocked=rows.first().copy(sample=false)
+        val (mixed,all)=Batch(listOf(blocked,rows[1]),used=3).runSerial(root,false)
+        assertFalse(all)
+        assertNull(mixed.items.first().report)
+        assertNotNull(mixed.items.last().report)
+        assertEquals(3,mixed.used)
+    }
+
+    @Test fun quietEditListAndDamagedOutput() {
+        val file=File(root,"quiet.wav")
+        val header=ByteBuffer.allocate(44+88200).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray()).putInt(88236).put("WAVEfmt ".toByteArray())
+        header.putInt(16).putShort(1).putShort(1).putInt(44100).putInt(88200).putShort(2).putShort(16)
+        header.put("data".toByteArray()).putInt(88200)
+        repeat(44100) {header.putShort(if (it%2==0) 32 else -32)}
+        file.writeBytes(header.array())
+        assertEquals(32.0/32768,Engine.verify(file,"wav",false,1.9).rms,1e-6)
+        assertTrue(runCatching {Engine.verify(file,"wav",false,2.1)}.isFailure)
+        header.array().fill(0,44)
+        file.writeBytes(header.array())
+        assertTrue(runCatching {Engine.verify(file,"wav",false,1.0)}.isFailure)
+        file.writeBytes(ByteArray(44))
+        assertTrue(runCatching {Engine.verify(file,"wav",false,1.0)}.isFailure)
+    }
+
     @Test fun TC_BAT_01_IAP_01() {
         val items=List(12) { i->
             val src=File(root,"sample${i%3}.mp4").copyTo(File(root,"in$i.mp4"))
@@ -187,6 +301,8 @@ class Screens {
         compose.runOnIdle {dark=false;vm.extract()}
         compose.waitUntil(90000) {!vm.busy && vm.page==Page.INSPECTOR}
         assertTrue(vm.batch.items.all {it.report!=null})
+        assertEquals(0,vm.batch.used)
+        assertEquals(-1,vm.working)
         capture("inspector")
         compose.runOnIdle {vm.back()}
         compose.onNodeWithTag("settings").performClick()
@@ -202,7 +318,7 @@ class Screens {
         val initial=vm.batch
         compose.runOnIdle {
             vm.back()
-            vm.batch=initial.copy(used=3)
+            vm.batch=initial.copy(items=initial.items.map {it.copy(sample=false)},used=3)
             vm.extract()
             assertEquals(Page.PAYWALL,vm.page)
         }

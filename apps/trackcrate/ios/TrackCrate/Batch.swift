@@ -10,14 +10,69 @@ struct Item: Codable,Identifiable {
     var selected=true
     var failed=false
     var report:Report?
+    var isSample:Bool = false
     var track:Track? { tracks.indices.contains(index) ? tracks[index] : nil }
     func input(_ root:URL)->URL { root.appendingPathComponent(source) }
     func result(_ root:URL,_ kind:Kind)->URL {root.appendingPathComponent(id.uuidString+"."+kind.rawValue)}
-    static func read(_ url:URL,_ name:String)->Item {
+    func cleanOutputs(_ root:URL) {
+        for kind in Kind.allCases where kind != report?.kind {
+            try? FileManager.default.removeItem(at:result(root,kind))
+        }
+    }
+    static func read(_ url:URL,_ name:String,isSample:Bool=false)->Item {
         let tracks=(try? Engine.inspect(url)) ?? []
-        return Item(name:name,source:url.lastPathComponent,size:url.size,tracks:tracks,failed:tracks.isEmpty)
+        return Item(name:name,source:url.lastPathComponent,size:url.size,tracks:tracks,failed:tracks.isEmpty,isSample:isSample)
     }
 }
+// Older queue files predate the sample flag. Only bundled files use these
+// storage names. User imports always have UUID storage names.
+extension Item {
+    init(from decoder:Decoder)throws {
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        id=try c.decode(UUID.self,forKey:.id)
+        name=try c.decode(String.self,forKey:.name)
+        source=try c.decode(String.self,forKey:.source)
+        size=try c.decode(Int64.self,forKey:.size)
+        tracks=try c.decode([Track].self,forKey:.tracks)
+        index=try c.decode(Int.self,forKey:.index)
+        selected=try c.decode(Bool.self,forKey:.selected)
+        failed=try c.decode(Bool.self,forKey:.failed)
+        report=try c.decodeIfPresent(Report.self,forKey:.report)
+        isSample=try c.decodeIfPresent(Bool.self,forKey:.isSample) ?? ["sample0.mp4","sample1.mp4","sample2.mp4"].contains(source)
+    }
+}
+
+enum MediaFiles {
+    static func prepare(_ base:URL)throws {
+        var directory=base
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        var values=URLResourceValues()
+        values.isExcludedFromBackup=true
+        try directory.setResourceValues(values)
+    }
+
+    static func storageURL(_ directory:URL,_ original:URL)->URL {
+        directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(original.pathExtension.isEmpty ? "mp4" : original.pathExtension)
+    }
+
+    static func ingest(_ url:URL,name:String,temporary:Bool,root:URL)throws->Item {
+        let fm=FileManager.default
+        defer {if temporary {try? fm.removeItem(at:url)}}
+        guard url.isFileURL else {throw Failure.invalid}
+        let target=storageURL(root,url)
+        do {
+            if temporary {try fm.moveItem(at:url,to:target)}
+            else {try fm.copyItem(at:url,to:target)}
+            let item=Item.read(target,name)
+            guard !item.tracks.isEmpty else {throw Failure.invalid}
+            return item
+        } catch {
+            try? fm.removeItem(at:target)
+            throw error
+        }
+    }
+}
+
 struct Batch:Codable {
     var items=[Item]()
     var format=Format()
@@ -37,8 +92,9 @@ struct Batch:Codable {
     }
     @discardableResult
     mutating func run(_ root:URL,pro:Bool,retry:Bool=false,extractor:(URL,URL,Int,Format)throws->Report=Engine.extract,update:(Batch,Int)->Void={_,_ in})throws->Bool {
+        var complete=true
         for i in items.indices where items[i].selected && (!retry || items[i].failed) {
-            guard pro || left>0 else {return false}
+            guard pro || items[i].isSample || left>0 else {complete=false;continue}
             update(self,i)
             let source=items[i].input(root)
             do {
@@ -47,17 +103,22 @@ struct Batch:Codable {
                 let report=try extractor(source,items[i].result(root,format.kind),items[i].index,format)
                 items[i].report=report
                 items[i].failed=false
-                if !pro {used += 1}
+                if !pro && !items[i].isSample {used += 1}
             } catch {
                 items[i].failed=true
                 items[i].report=nil
             }
             try save(root)
+            items[i].cleanOutputs(root)
         }
-        return true
+        return complete
     }
     func exports(_ root:URL)throws->[URL] {
-        let folder=root.appendingPathComponent("Exports").appendingPathComponent(UUID().uuidString)
+        let exports=root.appendingPathComponent("Exports")
+        if FileManager.default.fileExists(atPath:exports.path) {try FileManager.default.removeItem(at:exports)}
+        let folder=exports.appendingPathComponent(UUID().uuidString)
+        var complete=false
+        defer {if !complete {try? FileManager.default.removeItem(at:folder)}}
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         var output=[URL]()
         for (i,item) in items.enumerated() where item.selected {
@@ -67,6 +128,7 @@ struct Batch:Codable {
             output.append(target)
         }
         guard !output.isEmpty else {throw Failure.empty}
+        complete=true
         return output
     }
     static func shouldReview(elapsed:Double,since:Double,error:Bool,busy:Bool,paywall:Bool)->Bool {

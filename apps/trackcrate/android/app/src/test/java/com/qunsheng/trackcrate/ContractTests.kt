@@ -1,6 +1,15 @@
 package com.qunsheng.trackcrate
 
 import android.content.Context
+import android.media.AudioFormat
+import android.media.MediaFormat
+import android.os.Looper
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.BillingClient.BillingResponseCode.*
+import org.robolectric.Shadows.shadowOf
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.android.billingclient.api.Purchase
@@ -35,6 +44,98 @@ class ContractTests {
         billing.close()
         for (n in 0..4) assertEquals(max(0,3-n),Batch(used=n).left)
     }
+    @Test fun workerCallbacksAcknowledgeAllTokensBeforePersisting() {
+        val main=shadowOf(Looper.getMainLooper())
+        val notices=mutableListOf<Int>()
+        val billing=BillingManager(ctx) {
+            assertSame(Looper.getMainLooper(),Looper.myLooper())
+            notices.add(it)
+        }
+        billing.process(emptyList(),true)
+        val callbacks=mutableMapOf<String,(Int)->Unit>()
+        billing.acknowledge={token,callback->
+            assertSame(Looper.getMainLooper(),Looper.myLooper())
+            callbacks[token]=callback
+        }
+        val purchases=mutableListOf<Purchase>()
+        for (token in listOf("a","b")) purchases.add(Purchase(
+            """{"productId":"$PRODUCT_ID","purchaseState":0,"acknowledged":false,"purchaseToken":"$token","token":"$token"}""",""))
+        fun worker(block:()->Unit) {Thread {block()}.apply {start();join()}}
+        worker {billing.onPurchasesUpdated(BillingResult.newBuilder().setResponseCode(OK).build(),purchases)}
+        assertTrue(callbacks.isEmpty())
+        main.idle()
+        assertEquals(setOf("a","b"),callbacks.keys)
+        assertFalse(billing.pro)
+        worker {callbacks.getValue("a")(SERVICE_UNAVAILABLE)}
+        main.idle()
+        assertFalse(billing.pro)
+        assertFalse(ctx.getSharedPreferences("play",0).getBoolean("pro",false))
+        worker {callbacks.getValue("b")(OK)}
+        assertFalse(billing.pro)
+        main.idle()
+        assertTrue(billing.pro)
+        assertTrue(ctx.getSharedPreferences("play",0).getBoolean("pro",false))
+        assertEquals(listOf(R.string.saved),notices)
+        billing.close()
+    }
+
+    @Test fun reconnectBackoffAndClose() {
+        val billing=BillingManager(ctx) {}
+        val main=shadowOf(Looper.getMainLooper())
+        var connections=0
+        billing.connect={connections++}
+        billing.refresh()
+        assertEquals(1,connections)
+        val transient=BillingResult.newBuilder().setResponseCode(SERVICE_UNAVAILABLE).build()
+        Thread {billing.onBillingSetupFinished(transient)}.apply {start();join()}
+        main.idleFor(999,TimeUnit.MILLISECONDS)
+        assertEquals(1,connections)
+        main.idleFor(1,TimeUnit.MILLISECONDS)
+        assertEquals(2,connections)
+        Thread {billing.onBillingServiceDisconnected()}.apply {start();join()}
+        main.idleFor(1999,TimeUnit.MILLISECONDS)
+        assertEquals(2,connections)
+        main.idleFor(1,TimeUnit.MILLISECONDS)
+        assertEquals(3,connections)
+        billing.onBillingServiceDisconnected()
+        main.idle()
+        billing.close()
+        main.idleFor(60,TimeUnit.SECONDS)
+        assertEquals(3,connections)
+    }
+
+    @Test fun decoderFormatsTimingAndSurround() {
+        val f=MediaFormat.createAudioFormat("audio/mp4a-latm",22050,1)
+        assertEquals(1.75,durationSeconds(f){1.75},0.0)
+        f.setLong(MediaFormat.KEY_DURATION,2200000L)
+        assertEquals(2.2,durationSeconds(f){error("unexpected fallback")},1e-8)
+        var last= -1L
+        val pts=listOf(-100L,-101L,-100L,230L).map {last=muxTime(it,-100L,last);last}
+        assertEquals(listOf(0L,1L,2L,330L),pts)
+        fun shorts(data:ByteBuffer)=ShortArray(data.remaining()/2).also {data.asShortBuffer().get(it)}
+        fun bytes(n:Int)=ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN)
+        val floats=bytes(12).putFloat(-1f).putFloat(.5f).putFloat(1.2f)
+        floats.flip()
+        assertArrayEquals(shortArrayOf(-32768,16384,32767),shorts(pcm16(floats,AudioFormat.ENCODING_PCM_FLOAT)))
+        val packed=ByteBuffer.wrap(byteArrayOf(0,0,-128, -1,-1,127))
+        assertArrayEquals(shortArrayOf(-32768,32767),shorts(pcm16(packed,AudioFormat.ENCODING_PCM_24BIT_PACKED)))
+        val stream=PcmStream(encodingRate(22050),2)
+        val samples=mutableListOf<Short>()
+        fun receive(data:ByteBuffer) {while (data.hasRemaining()) samples.add(data.short)}
+        for (value in listOf(0,10000,20000)) {
+            val frame=bytes(12)
+            repeat(6) {frame.putShort(if (it==2) value.toShort() else 0)}
+            frame.flip()
+            stream.push(frame,22050,6,::receive)
+        }
+        stream.finish(::receive)
+        assertEquals(12,samples.size)
+        assertEquals(2654.0,samples[4].toDouble(),2.0)
+        assertEquals(samples[4]/2.0,samples[2].toDouble(),1.0)
+        for (i in samples.indices step 2) assertEquals(samples[i],samples[i+1])
+        assertEquals(listOf(32000,44100,48000,44100),listOf(32000,44100,48000,96000).map(::encodingRate))
+    }
+
     @Test fun TC_REV_01() {
         assertTrue(Batch.shouldReview(300,2592000,false,false,false))
         assertFalse(Batch.shouldReview(299,2592000,false,false,false))

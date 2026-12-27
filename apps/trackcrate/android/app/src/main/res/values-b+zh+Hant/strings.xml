@@ -45,4 +45,5 @@
     <string name="cancel">取消</string>
     <string name="preview">預覽</string>
     <string name="increase">體積增加</string>
+    <string name="price_retry">無法取得價格，請再試一次</string>
 </resources>

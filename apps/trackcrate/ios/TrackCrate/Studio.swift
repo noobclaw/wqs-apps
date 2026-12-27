@@ -18,6 +18,7 @@ let hero = Bundle.main.url(forResource: "jack_hero", withExtension: "png").flatM
     @Published var product: Product?
     @Published var message: String?
     @Published var busy = false
+    @Published var loading = false
     private var observer: Task<Void,Never>?
 
     func start() async {
@@ -31,6 +32,12 @@ let hero = Bundle.main.url(forResource: "jack_hero", withExtension: "png").flatM
             }
         }
         await refresh()
+        await reloadProduct()
+    }
+    func reloadProduct() async {
+        guard !loading else {return}
+        loading=true
+        defer {loading=false}
         product = try? await Product.products(for:[productID]).first
     }
     func refresh() async {
@@ -42,13 +49,14 @@ let hero = Bundle.main.url(forResource: "jack_hero", withExtension: "png").flatM
     }
     func purchase(restore: Bool) async {
         guard !busy else { return }
+        message=nil
         busy = true
         defer { busy = false }
         do {
             if restore {
                 try await AppStore.sync()
                 await refresh()
-                if !pro { message = "error_message" }
+                message = pro ? "saved" : "error_message"
                 return
             }
             if product == nil { product = try await Product.products(for:[productID]).first }
@@ -68,11 +76,18 @@ let hero = Bundle.main.url(forResource: "jack_hero", withExtension: "png").flatM
 enum Page:String {case deck,inspector,settings,paywall,share}
 struct VideoFile:Transferable {
     let url:URL
+    let name:String
     static var transferRepresentation:some TransferRepresentation {
         FileRepresentation(importedContentType:.movie) { file in
-            let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+"."+file.file.pathExtension)
-            try FileManager.default.copyItem(at:file.file,to:url)
-            return VideoFile(url:url)
+            let fm=FileManager.default
+            let url=MediaFiles.storageURL(fm.temporaryDirectory,file.file)
+            do {
+                try fm.copyItem(at:file.file,to:url)
+                return VideoFile(url:url,name:file.file.lastPathComponent)
+            } catch {
+                try? fm.removeItem(at:url)
+                throw error
+            }
         }
     }
 }
@@ -152,15 +167,19 @@ struct MediaKey:Hashable {
         do {
             batch=try await Task.detached {
                 let fm=FileManager.default
-                try fm.createDirectory(at:base,withIntermediateDirectories:true)
+                try MediaFiles.prepare(base)
                 try? fm.removeItem(at:base.appendingPathComponent("Exports"))
-                if fm.fileExists(atPath:base.appendingPathComponent("queue.json").path) {return try Batch.load(base)}
+                if fm.fileExists(atPath:base.appendingPathComponent("queue.json").path) {
+                    let restored=try Batch.load(base)
+                    for item in restored.items {item.cleanOutputs(base)}
+                    return restored
+                }
                 var b=Batch()
                 for i in 0...2 {
                     guard let source=Bundle.main.url(forResource:"sample\(i)",withExtension:"mp4") else {throw Failure.invalid}
                     let target=base.appendingPathComponent(source.lastPathComponent)
                     if !fm.fileExists(atPath:target.path) {try fm.copyItem(at:source,to:target)}
-                    b.items.append(Item.read(target,["Alpine Lake.mp4","Violet Ridge.mp4","Coastline.mp4"][i]))
+                    b.items.append(Item.read(target,["Alpine Lake.mp4","Violet Ridge.mp4","Coastline.mp4"][i],isSample:true))
                 }
                 try b.save(base)
                 return b
@@ -171,37 +190,45 @@ struct MediaKey:Hashable {
     func add(_ urls:[URL],photos:[PhotosPickerItem]=[]) async {
         guard !busy else {return}
         busy=true
-        defer {busy=false;save()}
+        defer {busy=false}
         var added=[Item]()
         let base=root
         for i in 0..<(urls.count+photos.count) {
             do {
-                let url:URL
-                if i<urls.count {url=urls[i]}
-                else {
-                    guard let file=try await photos[i-urls.count].loadTransferable(type:VideoFile.self) else {throw Failure.invalid}
-                    url=file.url
-                }
+                let file:VideoFile
+                let temporary=i>=urls.count
+                if temporary {
+                    guard let picked=try await photos[i-urls.count].loadTransferable(type:VideoFile.self) else {throw Failure.invalid}
+                    file=picked
+                } else {file=VideoFile(url:urls[i],name:urls[i].lastPathComponent)}
                 let item=try await Task.detached {
-                    let access=url.startAccessingSecurityScopedResource()
-                    defer {if access {url.stopAccessingSecurityScopedResource()}}
-                    guard url.isFileURL else {throw Failure.invalid}
-                    let copy=base.appendingPathComponent(UUID().uuidString+"."+url.pathExtension)
-                    try FileManager.default.copyItem(at:url,to:copy)
-                    return Item.read(copy,url.lastPathComponent)
+                    let access = !temporary && file.url.startAccessingSecurityScopedResource()
+                    defer {if access {file.url.stopAccessingSecurityScopedResource()}}
+                    return try MediaFiles.ingest(file.url,name:file.name,temporary:temporary,root:base)
                 }.value
-                if i>=urls.count {try? FileManager.default.removeItem(at:url)}
                 added.append(item)
             } catch {self.error=true}
         }
         if !added.isEmpty {
-            for i in batch.items.indices {batch.items[i].selected=false}
-            batch.items += added
+            var next=batch
+            for i in next.items.indices {next.items[i].selected=false}
+            next.items += added
+            do {
+                try next.save(base)
+                batch=next
+            } catch {
+                for item in added {try? FileManager.default.removeItem(at:item.input(base))}
+                self.error=true
+            }
         }
     }
     func run(pro:Bool,retry:Bool=false) {
         guard !busy else {return}
-        if !pro && batch.left==0 {page = .paywall;return}
+        if page == .inspector {
+            for i in batch.items.indices {batch.items[i].selected = i==inspect}
+            save()
+        }
+        if !pro && batch.left==0 && !batch.selection.contains(where:{$0.isSample && (!retry || $0.failed)}) {page = .paywall;return}
         busy=true
         stop()
         let initial=batch,base=root
@@ -238,10 +265,17 @@ struct MediaKey:Hashable {
             }.value
             reviewEligible=b.selection.allSatisfy {$0.report != nil}
             shared=Shared(files:urls)
-        } catch {self.error=true}
+        } catch {
+            try? FileManager.default.removeItem(at:base.appendingPathComponent("Exports"))
+            self.error=true
+        }
     }
     func finished(_ success:Bool) {
-        defer {reviewEligible=false}
+        defer {
+            reviewEligible=false
+            try? FileManager.default.removeItem(at:root.appendingPathComponent("Exports"))
+            try? FileManager.default.removeItem(at:FileManager.default.temporaryDirectory.appendingPathComponent("TrackCrate.png"))
+        }
         let prefs=UserDefaults.standard
         let now=Date().timeIntervalSince1970
         if success && reviewEligible && Batch.shouldReview(elapsed:-started.timeIntervalSinceNow,since:now-prefs.double(forKey:"review"),error:error || batch.items.contains(where:{$0.failed}),busy:busy,paywall:page == .paywall) {
@@ -249,27 +283,45 @@ struct MediaKey:Hashable {
             prompt=true
         }
     }
+    private var playback:Task<Void,Never>?
     func stop() {
+        playback?.cancel()
+        playback=nil
         player?.pause()
         player=nil
+        if playing {try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
         if let observer {NotificationCenter.default.removeObserver(observer)}
         observer=nil
         playing=false
     }
     func play(_ row:Item) {
         if playing {stop();return}
-        let asset=AVURLAsset(url:row.input(root))
-        let tracks=asset.tracks(withMediaType:.audio)
-        guard tracks.indices.contains(row.index) else {error=true;return}
-        let comp=AVMutableComposition()
-        let src=tracks[row.index]
-        do {
-            try comp.addMutableTrack(withMediaType:.audio,preferredTrackID:kCMPersistentTrackID_Invalid)?.insertTimeRange(src.timeRange,of:src,at:.zero)
-            let item=AVPlayerItem(asset:comp)
-            player=AVPlayer(playerItem:item)
-            observer=NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main){[weak self] _ in Task {@MainActor in self?.stop()}}
-            player?.play()
-            playing=true
-        } catch {self.error=true}
+        let url=row.report.map {row.result(root,$0.kind)} ?? row.input(root)
+        let index=row.report == nil ? row.index : 0
+        playing=true
+        playback=Task {
+            do {
+                let asset=AVURLAsset(url:url)
+                let tracks=try await asset.loadTracks(withMediaType:.audio)
+                guard tracks.indices.contains(index) else {throw Failure.invalid}
+                let src=tracks[index]
+                let range=try await src.load(.timeRange)
+                try Task.checkCancellation()
+                let composition=AVMutableComposition()
+                guard let audio=composition.addMutableTrack(withMediaType:.audio,preferredTrackID:kCMPersistentTrackID_Invalid) else {throw Failure.invalid}
+                try audio.insertTimeRange(range,of:src,at:.zero)
+                let session=AVAudioSession.sharedInstance()
+                try session.setCategory(.playback)
+                try session.setActive(true)
+                let item=AVPlayerItem(asset:composition)
+                player=AVPlayer(playerItem:item)
+                observer=NotificationCenter.default.addObserver(forName:.AVPlayerItemDidPlayToEndTime,object:item,queue:.main){[weak self] _ in
+                    Task {@MainActor in if self?.player?.currentItem === item {self?.stop()}}
+                }
+                player?.play()
+            } catch {
+                if !Task.isCancelled {stop();self.error=true}
+            }
+        }
     }
 }

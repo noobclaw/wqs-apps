@@ -45,4 +45,5 @@
     <string name="cancel">Abbrechen</string>
     <string name="preview">Vorschau</string>
     <string name="increase">Größenzunahme</string>
+    <string name="price_retry">Preis nicht verfügbar. Erneut versuchen</string>
 </resources>

@@ -51,6 +51,10 @@ struct Deck:View {
     @State private var imports=[PhotosPickerItem]()
     @State private var from=Page.deck
     @State private var forcedDark:Bool?
+    private struct CardRequest:Equatable {
+        let data:Payload, title:String, hide:Bool
+    }
+    @State private var rendered:(CardRequest,UIImage)?
     var b:Batch {s.batch}
     var large:Bool {type >= .xxLarge}
     var layout:AnyLayout {large ? AnyLayout(VStackLayout(alignment:.leading,spacing:10)) : AnyLayout(HStackLayout(spacing:10))}
@@ -240,11 +244,13 @@ struct Deck:View {
         layout {
             Text(l("queue")+" · \(b.items.count)").font(.headline)
             Spacer(minLength:0)
-            Button(l(b.selection.count==b.items.count ? "deselect":"select_all")){
-                let select=b.selection.count != b.items.count
-                for i in b.items.indices {s.batch.items[i].selected=select}
-                s.save()
-            }.font(.caption.bold()).foregroundStyle(Color.plum)
+            if !b.items.isEmpty {
+                Button(l(b.selection.count==b.items.count ? "deselect":"select_all")){
+                    let select=b.selection.count != b.items.count
+                    for i in b.items.indices {s.batch.items[i].selected=select}
+                    s.save()
+                }.font(.caption.bold()).foregroundStyle(Color.plum)
+            }
         }
         if b.selection.contains(where:{$0.failed}) {action("retry"){s.run(pro:store.pro,retry:true)}}
         LazyVStack(spacing:8) {
@@ -275,6 +281,7 @@ struct Deck:View {
         }
     }
     @ViewBuilder func inspector(_ row:Item)->some View {
+        if s.busy {ProgressView().frame(maxWidth:.infinity)}
         Button {s.play(row)} label:{rowInfo(row)}.panel()
         Text(l("tracks")).font(.headline)
         VStack(alignment:.leading,spacing:14) {
@@ -285,6 +292,7 @@ struct Deck:View {
                         s.batch.items[s.inspect].index=t.index
                         s.batch.items[s.inspect].report=nil
                         s.save()
+                        s.batch.items[s.inspect].cleanOutputs(s.root)
                     }
                 } label:{
                     HStack {
@@ -373,25 +381,32 @@ struct Deck:View {
         VStack(spacing:22) {
             artwork(146)
             Text("TrackCrate Pro").font(.custom("PlusJakartaSans-SemiBold",size:32))
-            Text((store.product?.displayPrice ?? "$9.99")+" · "+l("once")).font(.title3.bold()).foregroundStyle(Color.plum)
+            if store.loading {ProgressView()}
+            else if let product=store.product {
+                Text(product.displayPrice+" · "+l("once")).font(.title3.bold()).foregroundStyle(Color.plum)
+            } else {
+                Button(l("price_retry")) {Task {await store.reloadProduct()}}
+            }
             VStack(alignment:.leading,spacing:15) {
                 ForEach(["unlimited","formats","offline"],id:\.self) {key in
                     HStack {Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.plum);Text(l(key))}
                 }
             }
-            action(store.pro ? "saved":"unlock",true){Task {await store.purchase(restore:false)}}.disabled(store.pro || store.busy)
+            action(store.pro ? "saved":"unlock",true){Task {await store.purchase(restore:false)}}.disabled(store.pro || store.busy || store.loading || store.product == nil)
             layout {
-                Button(l("restore")){Task {await store.purchase(restore:true)}}
+                Button(l("restore")){Task {await store.purchase(restore:true)}}.disabled(store.busy)
+                if store.busy {ProgressView()}
                 Spacer(minLength:0)
                 Link(l("privacy"),destination:privacyURL)
             }.foregroundStyle(Color.plum).font(.subheadline.bold())
             if let key=store.message {Text(l(key))}
-        }
+        }.task {await store.reloadProduct()}
     }
     @ViewBuilder func card(_ compact:Bool)->some View {
         let data=Payload(b,preview:s.preview)
         let title=l(data.completed ? (data.change>0 ? "increase":"space"):"estimate")
-        let image=data.card(title,hideFilenames:s.hideFilenames)
+        let request=CardRequest(data:data,title:title,hide:s.hideFilenames)
+        let image=rendered?.0==request ? rendered?.1 : nil
         HStack {
             Text(l("share")).font(.headline)
             Spacer()
@@ -399,18 +414,25 @@ struct Deck:View {
         }
         let arrangement=compact && !large ? AnyLayout(HStackLayout(spacing:16)):AnyLayout(VStackLayout(spacing:16))
         arrangement {
-            Image(uiImage:image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:18)).frame(maxWidth:compact ? 166:340)
+            if let image {
+                Image(uiImage:image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:18))
+                    .frame(maxWidth:compact ? 166:340)
+            } else {ProgressView()}
             VStack(spacing:18) {
                 Toggle(l("hide"),isOn:$s.hideFilenames)
                 action("share",!compact){
                     do {
                         let url=FileManager.default.temporaryDirectory.appendingPathComponent("TrackCrate.png")
-                        guard let png=image.pngData() else {throw Failure.invalid}
+                        guard let png=image?.pngData() else {throw Failure.invalid}
                         try png.write(to:url,options:.atomic)
                         s.shared=Shared(files:[url])
                     } catch {s.error=true}
-                }
+                }.disabled(image==nil)
             }
+        }.task(id:request) {
+            guard rendered?.0 != request else {return}
+            let result=await Task.detached {request.data.card(request.title,hideFilenames:request.hide)}.value
+            if !Task.isCancelled {rendered=(request,result)}
         }
     }
 }

@@ -4,11 +4,12 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d "$PWD/scripts/check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$work/modules}"
-swiftc -O -suppress-warnings ios/TrackCrate/{Batch,Engine,LayerIII}.swift scripts/main.swift -o "$work/stress"
-for stage in portable native; do
+swiftc -O -suppress-warnings ios/TrackCrate/{Batch,Engine,LayerIII}.swift ios/TrackCrateTests/MP3Quality.swift scripts/main.swift -o "$work/stress"
+for stage in quality portable native; do
   dir="$work/$stage"
   mkdir "$dir"
   "$work/stress" "$dir" "--$stage"
+  if [[ "$stage" == quality ]]; then continue; fi
   python3 - "$dir" <<'PY'
 import sys,zipfile
 from pathlib import Path

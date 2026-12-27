@@ -10,6 +10,8 @@ import android.util.LruCache
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.*
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -84,20 +86,22 @@ class Studio(private val app:Application):AndroidViewModel(app) {
         setLocale(Locale.forLanguageTag(language))
     })
     fun l(id:Int):String = context.getString(id)
-    fun notice(id:Int) { Toast.makeText(app,l(id),Toast.LENGTH_SHORT).show() }
+    private val main=Handler(Looper.getMainLooper())
+    fun notice(id:Int) { main.post {Toast.makeText(app,l(id),Toast.LENGTH_SHORT).show()} }
     val billing=BillingManager(app,::notice)
     init {
-        billing.refresh()
         viewModelScope.launch {
             try {
                 batch=withContext(Dispatchers.IO) {
                     File(root,"exports").deleteRecursively()
-                    if (File(root,"queue.json").exists()) Batch.load(root) else {
+                    if (File(root,"queue.json").exists()) {
+                        Batch.load(root).also {restored->restored.items.forEach {it.cleanOutputs(root)}}
+                    } else {
                         val names=listOf("Alpine Lake.mp4","Violet Ridge.mp4","Coastline.mp4")
                         Batch(names.mapIndexed { i,name ->
                             val file=File(root,"sample$i.mp4")
                             app.assets.open(file.name).use { src->file.outputStream().use {src.copyTo(it)} }
-                            Item.read(file,name)
+                            Item.read(file,name).copy(sample=true)
                         }).also {it.save(root)}
                     }
                 }
@@ -119,13 +123,17 @@ class Studio(private val app:Application):AndroidViewModel(app) {
         try {
             val mp=MediaPlayer()
             player=mp
-            mp.setDataSource(File(root,row.source).path)
-            mp.setOnCompletionListener { stop() }
-            mp.setOnErrorListener { _,_,_->stop();fail();true }
+            val output=row.report?.let {row.result(root,it.kind)}
+            mp.setDataSource((output ?: File(root,row.source)).path)
+            mp.setOnCompletionListener { if (player===it) stop() }
+            mp.setOnErrorListener { source,_,_->if (player===source) {stop();fail()};true }
             mp.setOnPreparedListener {
+                if (player !== it) return@setOnPreparedListener
                 runCatching {
-                    val ids=it.trackInfo.indices.filter { i->it.trackInfo[i].trackType==MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO }
-                    it.selectTrack(ids[row.index])
+                    if (output==null) {
+                        val ids=it.trackInfo.indices.filter { i->it.trackInfo[i].trackType==MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO }
+                        it.selectTrack(ids[row.index])
+                    }
                     it.start()
                 }.onFailure {stop();fail()}
             }
@@ -166,19 +174,34 @@ class Studio(private val app:Application):AndroidViewModel(app) {
                                 if (it.moveToFirst()) it.getString(0) else null
                             } ?: "Video.mp4"
                             val file=File(root,"${UUID.randomUUID()}.mp4")
-                            requireNotNull(app.contentResolver.openInputStream(uri)).use { src->file.outputStream().use {src.copyTo(it)} }
-                            Item.read(file,name)
+                            try {
+                                requireNotNull(app.contentResolver.openInputStream(uri)).use { src->file.outputStream().use {src.copyTo(it)} }
+                                Item.read(file,name).also {require(it.tracks.isNotEmpty())}
+                            } catch (e:Exception) {
+                                file.delete()
+                                throw e
+                            }
                         }
                     } catch (_:Exception) {fail()}
                 }
             } finally {busy=false}
-            if (added.isNotEmpty()) update(batch.copy(items=batch.items.map {it.copy(selected=false)}+added))
+            if (added.isNotEmpty()) {
+                val next=batch.copy(items=batch.items.map {it.copy(selected=false)}+added)
+                update(next)
+                if (batch!=next) added.forEach {File(root,it.source).delete()}
+            }
         }
     }
     fun extract(retry:Boolean=false) {
-        if (busy || batch.selection.isEmpty()) return
+        if (busy) return
+        if (page==Page.INSPECTOR) {
+            val next=batch.copy(items=batch.items.mapIndexed { i,item->item.copy(selected=i==inspect) })
+            update(next)
+            if (batch!=next) return
+        }
+        if (batch.selection.isEmpty()) return
         val pro=billing.pro
-        if (!pro && batch.left==0) {navigate(Page.PAYWALL);return}
+        if (!pro && batch.left==0 && batch.selection.none {it.sample && (!retry || it.failed)}) {navigate(Page.PAYWALL);return}
         stop()
         busy=true
         val initial=batch
@@ -186,7 +209,8 @@ class Studio(private val app:Application):AndroidViewModel(app) {
             try {
                 val (next,all)=withContext(Dispatchers.IO) {
                     initial.runSerial(root,pro,retry) {state,i->
-                        viewModelScope.launch(Dispatchers.Main) {batch=state;working=i}
+                        // A child of withContext: completion waits for all progress updates.
+                        launch(Dispatchers.Main) {batch=state;working=i}
                     }
                 }
                 batch=next
@@ -207,6 +231,7 @@ class Studio(private val app:Application):AndroidViewModel(app) {
             try {
                 val files=withContext(Dispatchers.IO) {
                     if (card==null) batch.export(root,zip) else {
+                        File(root,"exports").deleteRecursively()
                         val file=File(root,"exports/TrackCrate.png")
                         file.parentFile?.mkdirs()
                         file.outputStream().use {check(card.compress(Bitmap.CompressFormat.PNG,100,it))}

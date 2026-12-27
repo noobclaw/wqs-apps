@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import Darwin
 import StoreKit
 import StoreKitTest
 import UIKit
@@ -15,6 +16,7 @@ final class AcceptanceTests:XCTestCase {
     private func fixture(_ i:Int=0)throws->URL {
         try XCTUnwrap(Bundle.main.url(forResource:"sample\(i)",withExtension:"mp4"))
     }
+    func testMP3DecodedSignalQuality() throws {try MP3Quality.check(root)}
     func testTC_MTR_01_ContainerAndFrameSizes() {
         func track(_ seconds:Double)->Track {
             Track(index:0,codec:"AAC",rate:48000,channels:2,seconds:seconds,bits:96000)
@@ -63,6 +65,91 @@ final class AcceptanceTests:XCTestCase {
         XCTAssertThrowsError(try Engine.check(url,.m4a,false,1))
         XCTAssertThrowsError(try Engine.check(url,.mp3,false,1))
     }
+    func testQuietAudioAndDurationTolerance()throws {
+        let url=root.appendingPathComponent("quiet.wav")
+        var wave=try Engine.waveHeader(count:88200,rate:44100,channels:1)
+        for i in 0..<44100 {wave.le(Int16(i%2==0 ? 32 : -32))}
+        try wave.write(to:url)
+        XCTAssertEqual(try Engine.check(url,.wav,false,1.9).rms,32.0/32768,accuracy:0.000001)
+        XCTAssertThrowsError(try Engine.check(url,.wav,false,2.1))
+        XCTAssertEqual([32000,44100,48000,22050,96000].map(Engine.encodingRate),[32000,44100,48000,44100,44100])
+    }
+
+    func testDirectCopySkipsMarkersAndRequiresFormat()throws {
+        func buffer(_ count:Int,_ pts:CMTime)throws->CMSampleBuffer {
+            var result:CMSampleBuffer?
+            var timing=CMSampleTimingInfo(duration:CMTime(value:1,timescale:44100),presentationTimeStamp:pts,decodeTimeStamp:.invalid)
+            XCTAssertEqual(CMSampleBufferCreateReady(allocator:kCFAllocatorDefault,dataBuffer:nil,formatDescription:nil,
+                sampleCount:count,sampleTimingEntryCount:count,sampleTimingArray:&timing,sampleSizeEntryCount:0,
+                sampleSizeArray:nil,sampleBufferOut:&result),noErr)
+            return try XCTUnwrap(result)
+        }
+        let real=try buffer(1,.zero)
+        let inputs=try [buffer(0,.zero),buffer(1,.invalid),real,buffer(0,.invalid),real]
+        XCTAssertEqual(inputs.filter(Engine.validSample).count,2)
+        XCTAssertThrowsError(try Engine.formatHint(real,nil)) {guard case Failure.invalid=$0 else {return XCTFail()}}
+        let format=try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate:44100,channels:2))
+        let fallback=try Engine.formatHint(real,format.formatDescription)
+        XCTAssertEqual(CMAudioFormatDescriptionGetStreamBasicDescription(fallback)?.pointee.mChannelsPerFrame,2)
+    }
+
+    func testThreeDemosLeaveThreeFreeExtractions()throws {
+        var rows=[Item]()
+        for i in 0..<3 {
+            let url=root.appendingPathComponent("sample\(i).mp4")
+            try FileManager.default.copyItem(at:fixture(i),to:url)
+            rows.append(Item.read(url,url.lastPathComponent,isSample:true))
+        }
+        var b=Batch(items:rows)
+        XCTAssertTrue(try b.run(root,pro:false))
+        b=try Batch.load(root)
+        XCTAssertEqual(b.items.compactMap(\.report).count,3)
+        XCTAssertEqual(b.used,0)
+        XCTAssertEqual(b.left,3)
+        rows[0].isSample=false
+        var mixed=Batch(items:rows,used:3)
+        XCTAssertFalse(try mixed.run(root,pro:false))
+        XCTAssertNil(mixed.items[0].report)
+        XCTAssertEqual(mixed.items.compactMap(\.report).count,2)
+        XCTAssertEqual(mixed.used,3)
+    }
+
+    func testPhotoMoveBackupAndCleanup()throws {
+        let fm=FileManager.default
+        let audio=root.appendingPathComponent("Audio")
+        try MediaFiles.prepare(audio)
+        let excluded=try audio.resourceValues(forKeys:[.isExcludedFromBackupKey]).isExcludedFromBackup
+        #if targetEnvironment(simulator)
+        // On macOS the resource query may depend on the host backup service.
+        // Verify the written flag directly when the simulator shares that behavior.
+        if excluded != true {
+            let key="com.apple.metadata:com_apple_backup_excludeItem"
+            var bytes=[UInt8](repeating:0,count:256)
+            let n=getxattr(audio.path,key,&bytes,256,0,0)
+            XCTAssertGreaterThan(n,0)
+            if n>0 {
+                let owner=try PropertyListSerialization.propertyList(from:Data(bytes.prefix(n)),format:nil)
+                XCTAssertEqual(owner as? String,"com.apple.backupd")
+            }
+        }
+        #else
+        XCTAssertEqual(excluded,true)
+        #endif
+        let temporary=root.appendingPathComponent("temporary")
+        try fm.copyItem(at:fixture(),to:temporary)
+        let inode=try fm.attributesOfItem(atPath:temporary.path)[.systemFileNumber] as? NSNumber
+        XCTAssertNotNil(inode)
+        let row=try MediaFiles.ingest(temporary,name:"Trip",temporary:true,root:audio)
+        XCTAssertEqual(row.name,"Trip")
+        XCTAssertEqual(row.input(audio).pathExtension,"mp4")
+        XCTAssertEqual(try fm.attributesOfItem(atPath:row.input(audio).path)[.systemFileNumber] as? NSNumber,inode)
+        XCTAssertFalse(fm.fileExists(atPath:temporary.path))
+        try Data([1,2,3]).write(to:temporary)
+        XCTAssertThrowsError(try MediaFiles.ingest(temporary,name:"broken",temporary:true,root:audio))
+        XCTAssertFalse(fm.fileExists(atPath:temporary.path))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath:audio.path),[row.source])
+    }
+
     func testTC_BAT_01_IAP_01() throws {
         var batch=Batch(format:Format(kind:.mp3),prefix:"clip")
         for i in 0..<12 {
@@ -87,7 +174,11 @@ final class AcceptanceTests:XCTestCase {
         XCTAssertEqual(files.count,12)
         XCTAssertEqual(files.first?.lastPathComponent,"clip-001.mp3")
         XCTAssertEqual(files.last?.lastPathComponent,"clip-012.mp3")
-        let zip=try Archive.zip(files)
+        let oldFolder=files[0].deletingLastPathComponent()
+        let latest=try batch.exports(root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:oldFolder.path))
+        XCTAssertEqual(latest.count,12)
+        let zip=try Archive.zip(latest)
         XCTAssertTrue(try Data(contentsOf:zip).starts(with:[80,75,3,4]))
     }
     @MainActor func testTC_IAP_01_StoreKit() async throws {
@@ -107,9 +198,12 @@ final class AcceptanceTests:XCTestCase {
         session.clearTransactions()
         await store.purchase(restore:false)
         XCTAssertTrue(store.pro)
+        XCTAssertNil(store.message)
         let restored=Store()
         await restored.purchase(restore:true)
         XCTAssertTrue(restored.pro)
+        XCTAssertEqual(restored.message,"saved")
+        XCTAssertFalse(restored.busy)
     }
     @MainActor func testTC_SHR_01_L10N_01_ISO_01() throws {
         let image=try XCTUnwrap(Bundle.main.url(forResource: "jack_hero", withExtension: "png").flatMap { UIImage(contentsOfFile: $0.path) })

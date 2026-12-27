@@ -45,4 +45,5 @@
     <string name="cancel">キャンセル</string>
     <string name="preview">プレビュー</string>
     <string name="increase">容量の増加</string>
+    <string name="price_retry">価格を取得できません。再試行</string>
 </resources>

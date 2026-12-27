@@ -44,3 +44,4 @@
 "cancel" = "キャンセル";
 "preview" = "プレビュー";
 "increase" = "容量の増加";
+"price_retry" = "価格を取得できません。再試行";

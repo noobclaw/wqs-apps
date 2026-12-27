@@ -143,3 +143,19 @@ for folder, pattern in ((ios, '*.swift'), (android, '*.kt')):
     else:
         assert '.clipped()' in source and 'id6852426009?action=write-review' in source
 print('Identity, store, privacy, API isolation OK')
+
+# ISO B.7 pair words carry a leading sentinel bit. Validate both encoders
+# against the same prefix-tree invariants before platform compilation.
+swift = (ios / 'LayerIII.swift').read_text()
+kotlin = (android / 'java/com/qunsheng/trackcrate/LayerIII.kt').read_text()
+for table, dimension in [(1, 2), (5, 4), (10, 8), (16, 16), (24, 16)]:
+    def words(source):
+        data = re.search(rf'\bh{table} = (?:intArrayOf\(|\[)([0-9,\s]+)', source)
+        assert data, table
+        return [int(x) for x in data.group(1).split(',')]
+    values = words(swift)
+    assert values == words(kotlin) and len(values) == dimension**2
+    codes = sorted(bin(v)[3:] for v in values)
+    assert not any(b.startswith(a) for a, b in zip(codes, codes[1:]))
+    assert sum(2**-len(code) for code in codes) == 1
+print('Layer III Huffman tables match, all five prefix trees complete')

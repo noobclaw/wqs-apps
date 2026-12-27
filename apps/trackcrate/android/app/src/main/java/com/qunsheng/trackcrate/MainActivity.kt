@@ -96,7 +96,7 @@ class MainActivity:ComponentActivity() {
         super.onCreate(state)
         setContent {Root(isSystemInDarkTheme())}
     }
-    override fun onResume() {super.onResume();vm.resume(this)}
+    override fun onResume() {super.onResume();vm.billing.refresh();vm.resume(this)}
     override fun onStop() {vm.stop();super.onStop()}
     private fun open(link:String) {
         val intent=Intent(if (link==SUPPORT) Intent.ACTION_SENDTO else Intent.ACTION_VIEW,Uri.parse(link))
@@ -244,7 +244,7 @@ class MainActivity:ComponentActivity() {
         val all=b.selection.size==b.items.size
         Adaptive {
             Heading(l(R.string.queue)+" · "+b.items.size)
-            TextButton({vm.update(b.copy(items=b.items.map {it.copy(selected=!all)}))}) {
+            if (b.items.isNotEmpty()) TextButton({vm.update(b.copy(items=b.items.map {it.copy(selected=!all)}))}) {
                 Text(l(if (all) R.string.deselect else R.string.select_all))
             }
         }
@@ -334,7 +334,11 @@ class MainActivity:ComponentActivity() {
             row.tracks.forEach { t->
                 Row(Modifier.fillMaxWidth().clickable {
                     vm.stop()
-                    if (row.index!=t.index) vm.update(b.replace(vm.inspect,row.copy(index=t.index,report=null)))
+                    if (row.index!=t.index && !vm.busy) {
+                        val changed=row.copy(index=t.index,report=null)
+                        vm.update(b.replace(vm.inspect,changed))
+                        if (vm.batch.items[vm.inspect]==changed) changed.cleanOutputs(vm.root)
+                    }
                 }.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=space) {
                     Icon(Icons.Default.GraphicEq,null,tint=palette.primary)
                     Text(l(R.string.track)+" ${t.index+1} · ${t.technical}",Modifier.weight(1f))
@@ -396,17 +400,27 @@ class MainActivity:ComponentActivity() {
             HorizontalDivider()
             Setting(Icons.Default.PrivacyTip,R.string.privacy,"bigpump.cc"){open(PRIVACY)}
             HorizontalDivider()
-            Setting(Icons.Default.Star,R.string.rate){vm.review(this@MainActivity)}
+            Setting(Icons.Default.Star,R.string.rate) {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=com.qunsheng.trackcrate")))
+                }.onFailure {open("https://play.google.com/store/apps/details?id=com.qunsheng.trackcrate")}
+            }
             HorizontalDivider()
             Setting(Icons.Default.Email,R.string.support){open(SUPPORT)}
         }
         CardPreview(b,preview,true)
     }
     @Composable private fun Paywall() {
+        LaunchedEffect(Unit) {vm.billing.refresh()}
         Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(18.dp)) {
             Image(hero.asImageBitmap(),null,Modifier.size(140.dp))
             Text("TrackCrate Pro",fontFamily=displayFace,fontSize=32.sp)
-            Text((vm.billing.price ?: "\$9.99")+" · "+l(R.string.once),color=palette.primary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+            val price=vm.billing.price
+            when {
+                vm.billing.loading -> CircularProgressIndicator()
+                price!=null -> Text(price+" · "+l(R.string.once),color=palette.primary,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                else -> TextButton({vm.billing.refresh()}) {Text(l(R.string.price_retry))}
+            }
             Column(verticalArrangement=space) {
                 listOf(R.string.unlimited,R.string.formats,R.string.offline).forEach {id->
                     Row(horizontalArrangement=space,verticalAlignment=Alignment.CenterVertically) {
@@ -415,11 +429,14 @@ class MainActivity:ComponentActivity() {
                     }
                 }
             }
-            Action(if (vm.billing.pro) R.string.saved else R.string.unlock,true,Modifier.fillMaxWidth(),!vm.billing.pro) {
+            Action(if (vm.billing.pro) R.string.saved else R.string.unlock,true,Modifier.fillMaxWidth(),!vm.billing.pro && price!=null && !vm.billing.loading && !vm.billing.restoring) {
                 vm.billing.unlock(this@MainActivity)
             }
             Adaptive {
-                TextButton({vm.billing.refresh(true)}){Text(l(R.string.restore))}
+                TextButton({vm.billing.refresh(true)},enabled=!vm.billing.restoring) {
+                    if (vm.billing.restoring) CircularProgressIndicator(Modifier.size(20.dp))
+                    Text(l(R.string.restore))
+                }
                 TextButton({open(PRIVACY)}){Text(l(R.string.privacy))}
             }
         }

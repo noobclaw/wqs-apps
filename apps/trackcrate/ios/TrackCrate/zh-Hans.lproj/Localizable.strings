@@ -44,3 +44,4 @@
 "cancel" = "取消";
 "preview" = "预览";
 "increase" = "体积增加";
+"price_retry" = "无法获取价格，请重试";
