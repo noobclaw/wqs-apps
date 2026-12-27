@@ -83,7 +83,7 @@ class BillingManager(context:Context,private val notice:(Int)->Unit) : BillingCl
         }
     }
 
-    private fun setPro(value:Boolean) {
+    private fun updatePro(value:Boolean) {
         pro=value
         prefs.edit().putBoolean("pro",value).apply()
     }
@@ -96,7 +96,7 @@ class BillingManager(context:Context,private val notice:(Int)->Unit) : BillingCl
             if(inventory) {
                 pendingToken=null
                 pendingNotice=null
-                setPro(false)
+                updatePro(false)
             }
             if(matches.any { it.purchaseState==Purchase.PurchaseState.PENDING }) notice(R.string.pending)
             else if(restoring) notice(R.string.nothing_restore)
@@ -116,7 +116,7 @@ class BillingManager(context:Context,private val notice:(Int)->Unit) : BillingCl
         if(owned.isAcknowledged) {
             finishPurchase(true)
         } else if(!inFlight) {
-            if(pro) setPro(false)
+            if(pro) updatePro(false)
             pendingToken=token
             val params=AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
             acknowledge(params,AcknowledgePurchaseResponseListener { result ->
@@ -135,7 +135,7 @@ class BillingManager(context:Context,private val notice:(Int)->Unit) : BillingCl
             notice(R.string.error_message)
             return
         }
-        setPro(true)
+        updatePro(true)
         success?.let(notice)
     }
 
