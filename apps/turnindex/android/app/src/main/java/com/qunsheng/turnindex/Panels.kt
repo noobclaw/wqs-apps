@@ -115,7 +115,7 @@ private const val privacy="https://bigpump.cc/privacy/"
         HorizontalDivider(color=palette.outline)
         Setting(Icons.Outlined.Lock,tr(R.string.privacy),"bigpump.cc") { activity.openPage(privacy) }
         HorizontalDivider(color=palette.outline)
-        Setting(Icons.Outlined.StarBorder,tr(R.string.rate)) { activity.requestRating() }
+        Setting(Icons.Outlined.StarBorder,tr(R.string.rate)) { activity.openStoreListing() }
         HorizontalDivider(color=palette.outline)
         Setting(Icons.Outlined.Email,tr(R.string.support),"lineascription@gmail.com") { activity.openPage("mailto:lineascription@gmail.com") }
     }
@@ -123,9 +123,13 @@ private const val privacy="https://bigpump.cc/privacy/"
 }
 @Composable fun Paywall(activity:MainActivity,m:Workbench) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(15.dp)) {
+        LaunchedEffect(m.billing) { m.billing.refresh() }
         Hero(126.dp)
         Text("TurnIndex Pro",fontFamily=displayFont,fontSize=32.sp,lineHeight=39.sp,textAlign=TextAlign.Center)
-        Text((m.billing.price ?: "$19.99")+" "+tr(R.string.once),color=palette.primary,fontSize=21.sp,lineHeight=28.sp,fontWeight=FontWeight.Bold)
+        val price=m.billing.price
+        if(m.billing.busy || m.billing.loading) CircularProgressIndicator()
+        if(price!=null) Text(price+" "+tr(R.string.once),color=palette.primary,fontSize=21.sp,lineHeight=28.sp,fontWeight=FontWeight.Bold)
+        else if(!m.billing.loading) TextButton(onClick={m.billing.refresh()}) { Text(tr(R.string.price_retry)) }
         Slab {
             listOf(Icons.Outlined.AllInclusive to R.string.unlimited,Icons.Outlined.GraphicEq to R.string.resume_info,
                 Icons.Outlined.Lock to R.string.private_info).forEach { (icon,id) ->
@@ -135,8 +139,8 @@ private const val privacy="https://bigpump.cc/privacy/"
                 }
             }
         }
-        Action(tr(if(m.billing.pro) R.string.saved else R.string.unlock)) { if(!m.billing.pro) m.billing.unlock(activity) }
-        TextButton(onClick={m.billing.refresh(true)}) { Text(tr(R.string.restore)) }
+        Action(tr(if(m.billing.pro) R.string.saved else R.string.unlock),enabled=price!=null && !m.billing.loading && !m.billing.busy && !m.billing.pro) { m.billing.unlock(activity) }
+        TextButton(enabled=!m.billing.busy,onClick={m.billing.refresh(true)}) { Text(tr(R.string.restore)) }
         Text(tr(R.string.free_export),textAlign=TextAlign.Center)
         TextButton(onClick={activity.openPage(privacy)}) { Text(tr(R.string.privacy)) }
     }

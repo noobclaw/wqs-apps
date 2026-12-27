@@ -45,3 +45,12 @@
 "speech" = "Reconhecer fala neste dispositivo.";
 "speaker" = "Falante";
 "index_info" = "Índice de áudio · Toque no horário para ouvir e digitar.";
+"speech_denied" = "O reconhecimento de fala está desativado. Permita o acesso nos ajustes para transcrever neste dispositivo.";
+"speech_restricted" = "O reconhecimento de fala está restrito neste dispositivo. Confira os ajustes.";
+"speech_offline" = "A transcrição offline não está disponível para este idioma ou dispositivo. Os falantes e as marcações de tempo continuam disponíveis.";
+"open_settings" = "Abrir ajustes";
+"price_retry" = "Preço indisponível. Toque para tentar de novo.";
+"restored" = "Compra restaurada.";
+"nothing_restore" = "Nenhuma compra encontrada para restaurar.";
+"delete_project" = "Excluir projeto";
+"cancel" = "Cancelar";

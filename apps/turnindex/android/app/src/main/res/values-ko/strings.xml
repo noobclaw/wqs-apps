@@ -46,4 +46,13 @@
     <string name="speech">선택한 녹음을 기기에서 인식합니다.</string>
     <string name="speaker">화자</string>
     <string name="index_info">오디오 색인 · 시간을 눌러 듣고 입력하세요.</string>
+    <string name="speech_denied">음성 인식이 꺼져 있습니다. 이 기기에서 음성을 텍스트로 변환하려면 설정에서 접근을 허용하세요.</string>
+    <string name="speech_restricted">이 기기에서는 음성 인식이 제한됩니다. 설정을 확인하세요.</string>
+    <string name="speech_offline">이 언어나 기기에서는 오프라인 받아쓰기를 사용할 수 없습니다. 화자 표시와 타임스탬프는 계속 사용할 수 있습니다.</string>
+    <string name="open_settings">설정 열기</string>
+    <string name="price_retry">가격을 불러올 수 없습니다. 탭하여 다시 시도하세요.</string>
+    <string name="restored">구매를 복원했습니다.</string>
+    <string name="nothing_restore">복원할 구매 내역이 없습니다.</string>
+    <string name="delete_project">프로젝트 삭제</string>
+    <string name="cancel">취소</string>
 </resources>

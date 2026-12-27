@@ -46,4 +46,13 @@
     <string name="speech">Ausgewählte Aufnahmen auf diesem Gerät erkennen.</string>
     <string name="speaker">Person</string>
     <string name="index_info">Audioindex · Zeit antippen, anhören und Text eingeben.</string>
+    <string name="speech_denied">Die Spracherkennung ist aus. Erlaube den Zugriff in den Einstellungen, um auf diesem Gerät zu transkribieren.</string>
+    <string name="speech_restricted">Die Spracherkennung ist auf diesem Gerät eingeschränkt. Prüfe die Einstellungen.</string>
+    <string name="speech_offline">Für diese Sprache oder dieses Gerät ist keine Offline-Transkription verfügbar. Sprecher und Zeitstempel werden weiterhin angezeigt.</string>
+    <string name="open_settings">Einstellungen öffnen</string>
+    <string name="price_retry">Preis nicht verfügbar. Zum Wiederholen tippen.</string>
+    <string name="restored">Kauf wiederhergestellt.</string>
+    <string name="nothing_restore">Kein Kauf zum Wiederherstellen gefunden.</string>
+    <string name="delete_project">Projekt löschen</string>
+    <string name="cancel">Abbrechen</string>
 </resources>

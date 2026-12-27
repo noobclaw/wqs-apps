@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -35,10 +36,11 @@ val voices:List<Color> @Composable get()=if(palette.surface==Color.White)
     Column(Modifier.fillMaxWidth().background(palette.surface,frame).border(1.dp,palette.outline,frame).padding(15.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp),content=body)
 }
-@Composable fun Action(label:String,modifier:Modifier=Modifier,filled:Boolean=true,click:()->Unit) {
+@Composable fun Action(label:String,modifier:Modifier=Modifier,filled:Boolean=true,enabled:Boolean=true,click:()->Unit) {
     val bg=if(filled) palette.primary else Color.Transparent
-    Box(modifier.fillMaxWidth().heightIn(min=50.dp).clip(panel).background(bg).border(1.dp,palette.primary,panel)
-        .clickable(onClick=click).padding(9.dp),contentAlignment=Alignment.Center) {
+    Box(modifier.fillMaxWidth().heightIn(min=50.dp).alpha(if(enabled) 1f else 0.45f)
+        .clip(panel).background(bg).border(1.dp,palette.primary,panel)
+        .clickable(enabled=enabled,onClick=click).padding(9.dp),contentAlignment=Alignment.Center) {
         Text(label,color=if(filled) palette.onPrimary else palette.primary,textAlign=TextAlign.Center,
             fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.Bold)
     }
@@ -165,6 +167,10 @@ val voices:List<Color> @Composable get()=if(palette.surface==Color.White)
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if(uri!=null) m.open(uri,label) }
     var query by remember(p.id) { mutableStateOf("") }
     var stars by remember(p.id) { mutableStateOf(false) }
+    var deleting by remember(p.id) { mutableStateOf(false) }
+    if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text(tr(R.string.delete_project))},
+        text={Text(p.title)},confirmButton={TextButton(onClick={deleting=false; m.delete(p.id)}) { Text(tr(R.string.remove)) }},
+        dismissButton={TextButton(onClick={deleting=false}) { Text(tr(R.string.cancel)) }})
     val filtered=p.turns.filter { (!stars || it.pinned) && (it.text.contains(query,true) || p.person(it).name.contains(query,true)) }
     val stack=stacked
     Column(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -202,6 +208,13 @@ val voices:List<Color> @Composable get()=if(palette.surface==Color.White)
                     Text(tr(if(m.running) R.string.pause else R.string.resume)+" "+p.cursor*100/p.frames+"%")
                 }
             }
+            if(!p.sample) item {
+                TextButton(enabled=!m.running && !m.importing,onClick={deleting=true}) {
+                    Icon(Icons.Outlined.Delete,null)
+                    Text(tr(R.string.delete_project))
+                }
+            }
+            if(p.speechUnavailable) item { Text(tr(R.string.speech_offline),color=palette.onSurfaceVariant) }
             item { Deck(m) }
             item {
                 Row(Modifier.background(palette.surfaceVariant,panel).padding(start=8.dp),verticalAlignment=Alignment.CenterVertically) {

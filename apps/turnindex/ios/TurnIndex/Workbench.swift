@@ -36,10 +36,8 @@ struct Delivery: Identifiable {
             var attributes = URLResourceValues()
             attributes.isExcludedFromBackup = true
             try? folder.setResourceValues(attributes)
-            if FileManager.default.fileExists(atPath:journal.path) {
-                library = try Library.read(journal)
-                index = library.projects.firstIndex { !$0.complete } ?? 0
-            } else { try library.save(journal) }
+            library = try Library.recover(journal,fresh:library)
+            index = library.projects.firstIndex { !$0.complete } ?? 0
         } catch { journalReadable = false; message = "error_message" }
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
@@ -57,8 +55,29 @@ struct Delivery: Identifiable {
         do { try next.save(journal); library = next; return true }
         catch { message = "error_message"; return false }
     }
-    func edit(_ change:(inout Project)->Void) {
-        update { lib in change(&lib.projects[index]); lib.projects[index].edited = true }
+    func edit(_ id:String,_ change:(inout Project)->Void) {
+        guard !running, p.id == id else { return }
+        update { $0.editProject(id,selected:p.id,change) }
+    }
+    func select(_ id:String) {
+        guard !running, !importing, let i = library.projects.firstIndex(where:{ $0.id == id }) else { return }
+        transport.stop()
+        index = i
+    }
+    private func removeAudio(_ item:Project) {
+        for name in [item.audio,item.workingAudio].compactMap({ $0 }) {
+            let file = root.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath:file.path) {
+                do { try FileManager.default.removeItem(at:file) } catch { message = "error_message" }
+            }
+        }
+    }
+    func delete(_ id:String) {
+        guard !running, !importing, !p.sample, p.id == id, library.projects.count > 1 else { return }
+        let item = p
+        transport.stop()
+        index = 0
+        if update({ $0.delete(id) }) { removeAudio(item) }
     }
     func paywall() { previous = page; page = .paywall }
     func open(_ source:URL, pro:Bool) async {
@@ -68,10 +87,11 @@ struct Delivery: Identifiable {
         do {
             let root = root
             var item = try await Task.detached { try LocalAudio.copy(source,to:root) }.value
+            item.speakerLabel = t("speaker")
             for i in item.speakers.indices { item.speakers[i].name = t("speaker")+" \(i+1)" }
             let allowed = library.permits(item.duration,pro:pro)
             guard allowed && update({ $0.projects.insert(item,at:0) }) else {
-                try? FileManager.default.removeItem(at:root.appendingPathComponent(item.audio))
+                removeAudio(item)
                 if !allowed { paywall() }
                 return
             }
@@ -87,10 +107,17 @@ struct Delivery: Identifiable {
         running = true
         pauseRequested = false
         defer { running = false }
-        let recognize = await LocalAudio.authorization()
+        let selected = language
+        let status = await LocalAudio.authorization(language:selected)
         do {
+            let original = audio
+            let project = p
+            var prepared = try await Task.detached { try LocalAudio.migrate(project,original:original) }.value
+            prepared.speechNotice = status.notice
+            prepared.speakerLabel = t("speaker")
+            guard update({ $0.projects[index] = prepared }) else { return }
             while !p.complete && !pauseRequested {
-                let item = try await LocalAudio.chunk(p,url:audio,recognize:recognize)
+                let item = try await LocalAudio.chunk(p,url:audio,recognize:p.speechNotice == nil,language:selected)
                 guard update({ $0.projects[index] = item }) else { break }
             }
         } catch { message = "error_message" }

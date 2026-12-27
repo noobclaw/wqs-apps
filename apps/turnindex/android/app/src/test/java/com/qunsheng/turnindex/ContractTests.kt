@@ -3,7 +3,12 @@ package com.qunsheng.turnindex
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.test.core.app.ApplicationProvider
+import com.android.billingclient.api.AcknowledgePurchaseResponseListener
+import com.android.billingclient.api.BillingClient.BillingResponseCode
+import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.Purchase
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import org.junit.*
 import org.junit.Assert.*
@@ -152,5 +157,164 @@ class ContractTests {
         assertTrue(restored.pro)
         restored.close()
         billing.close()
+    }
+    @Test @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    fun purchaseWaitsForSuccessfulAcknowledgement() {
+        val events=mutableListOf<Int>()
+        val billing=BillingManager(ctx) { events.add(it) }
+        val prefs=ctx.getSharedPreferences("play",Context.MODE_PRIVATE)
+        val owned=Purchase("""{"productId":"$PRODUCT_ID","purchaseState":0,"acknowledged":false,"purchaseToken":"test"}""","")
+        try {
+            billing.process(emptyList(),true)
+            for(code in listOf(BillingResponseCode.ERROR,BillingResponseCode.OK)) {
+                events.clear()
+                lateinit var reply:AcknowledgePurchaseResponseListener
+                billing.process(listOf(owned),false) { params,listener ->
+                    assertEquals("test",params.purchaseToken)
+                    reply=listener
+                }
+                assertFalse(billing.pro)
+                assertFalse(prefs.getBoolean("pro",false))
+                assertTrue(events.isEmpty())
+                reply.onAcknowledgePurchaseResponse(BillingResult.newBuilder().setResponseCode(code).build())
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                val granted=code==BillingResponseCode.OK
+                assertEquals(granted,billing.pro)
+                assertEquals(granted,prefs.getBoolean("pro",false))
+                assertEquals(listOf(if(granted) R.string.saved else R.string.error_message),events)
+            }
+        } finally { billing.close() }
+    }
+
+    @Test fun unusedSpeakersSurviveUntilFinalChunk() {
+        val roster=listOf(Speaker(0,"First",0),Speaker(1,"Second",1))
+        val p=Project("audio","memo","audio.wav",false,16000,640,roster)
+        val partial=p.consume(ShortArray(320))
+        assertEquals(roster,partial.speakers)
+        assertEquals(roster.take(1),partial.consume(ShortArray(320)).speakers)
+    }
+
+    @Test fun twoVoicesAndCheckpointConsistency() {
+        fun tone(hz:Int)=ShortArray(9600) { (131*kotlin.math.sin(2*Math.PI*hz*it/16000)).toInt().toShort() }
+        val low=tone(130)
+        val pause=ShortArray(8000)
+        val pcm=low+pause+tone(260)+pause+low
+        val initial=Project("audio","memo","audio.wav",false,16000,pcm.size.toLong(),listOf(Speaker(0,"Speaker 1",0)))
+        val whole=initial.consume(pcm)
+        assertEquals(listOf(0,1,0),whole.turns.map { it.speaker })
+        assertEquals(2,whole.speakers.size)
+        var checkpoint=initial
+        for(i in pcm.indices step 3200) {
+            checkpoint=checkpoint.consume(pcm.copyOfRange(i,minOf(pcm.size,i+3200)))
+            journal.save(Library(listOf(checkpoint)))
+            checkpoint=journal.read().projects.single()
+        }
+        assertEquals(whole,checkpoint)
+        val single=low+ShortArray(4000)+low
+        val p=initial.copy(frames=single.size.toLong()).consume(single)
+        assertEquals(1,p.speakers.size)
+        assertEquals(1,p.turns.size)
+        assertEquals("Speaker A has 10 minutes",p.change(p.turns.first().copy(text="Speaker 1 has 10 minutes")).quote(true))
+        val lib=Library(samples+p)
+        journal.save(lib.delete(p.id).delete(p.id))
+        assertEquals(lib.used,journal.read().used)
+        assertEquals(samples,journal.read().projects)
+    }
+
+    @Test fun wavDepthFloatExtensibleAndQuotaProbe() {
+        for((tag,bits) in listOf(1 to 8,1 to 16,1 to 24,1 to 32,3 to 32,0xfffe to 24,0xfffe to 32)) {
+            val ext=tag==0xfffe
+            val float=tag==3 || (ext && bits==32)
+            val stride=bits/8
+            val fmt=if(ext) 40 else 16
+            val data=java.nio.ByteBuffer.allocate(28+fmt+4*stride).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            data.put("RIFF".toByteArray()).putInt(data.capacity()-8).put("WAVEfmt ".toByteArray()).putInt(fmt)
+                .putShort(tag.toShort()).putShort(1).putInt(16000).putInt(16000*stride).putShort(stride.toShort()).putShort(bits.toShort())
+            if(ext) data.putShort(22).putShort(bits.toShort()).putInt(0).putInt(if(float) 3 else 1)
+                .putInt(0x00100000).putInt(0xaa000080.toInt()).putInt(0x719b3800)
+            data.put("data".toByteArray()).putInt(4*stride)
+            val expected=shortArrayOf(-32768,-16384,0,16384)
+            for(v in expected) when {
+                float -> data.putFloat(v/32768f)
+                bits==8 -> data.put((128+v/256).toByte())
+                bits==16 -> data.putShort(v)
+                bits==24 -> data.put(0.toByte()).putShort(v)
+                else -> data.putInt(v.toInt() shl 16)
+            }
+            val src=File(root,"raw.wav").apply { writeBytes(data.array()) }
+            val dst=File(root,"decoded.wav")
+            val p=Audio.decode(src,dst,"audio","Speaker")
+            assertEquals(4L,p.frames)
+            assertEquals(1L,src.inputStream().use { Audio.headerDuration(it) }!!)
+            val actual=ShortArray(4)
+            java.nio.ByteBuffer.wrap(dst.readBytes(),44,8).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(actual)
+            assertArrayEquals(expected,actual)
+            // A header alone must be enough to reject 30 minutes before any PCM copy.
+            data.putInt(24+fmt,1800*16000*stride)
+            val duration=Audio.headerDuration(data.array().copyOf(28+fmt).inputStream())!!
+            assertEquals(1800000L,duration)
+            assertFalse(Library(samples).permits(duration,false))
+        }
+        val caf=java.nio.ByteBuffer.allocate(52).put("caff".toByteArray()).putInt(0)
+            .put("desc".toByteArray()).putLong(32).putDouble(44100.0).put("aac ".toByteArray())
+        assertNull(Audio.headerDuration(caf.array().inputStream()))
+    }
+
+    @Test fun corruptJournalIsQuarantinedAndWritable() {
+        val disk=File(root,"library.json")
+        disk.writeText("{invalid")
+        val fresh=Library(samples)
+        assertEquals(fresh,journal.loadOrRecover(fresh))
+        assertEquals("{invalid",File(root,"library.json.bak").readText())
+        journal.save(fresh.copy(language="de"))
+        assertEquals("de",journal.read().language)
+    }
+
+    @Test fun cancellationStopsBeforeTheNextTurn() = kotlinx.coroutines.runBlocking {
+        var calls=0
+        val job=launch {
+            OfflineSpeech.recognizeTurns(samples.first(),0) {
+                calls++
+                cancel()
+                "first turn"
+            }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(1,calls)
+    }
+
+    @Test fun recognitionKeepsTurnIdentityAndSurvivesUnavailablePack() = kotlinx.coroutines.runBlocking {
+        val source=samples.first()
+        val indexed=source.copy(turns=source.turns.map { it.copy(text="") })
+        val result=OfflineSpeech.recognizeTurns(indexed,0) { "word at ${it.startMs}" }
+        assertEquals(indexed.turns.map { "word at ${it.startMs}" },result.turns.map { it.text })
+        assertFalse(result.speechUnavailable)
+        val missing=OfflineSpeech.recognizeTurns(indexed,0) { null }
+        assertTrue(missing.speechUnavailable)
+        assertEquals(indexed.turns,missing.turns)
+        assertEquals(indexed.speakers,missing.speakers)
+    }
+
+    @Test @org.robolectric.annotation.LooperMode(org.robolectric.annotation.LooperMode.Mode.PAUSED)
+    fun billingWorkerCallbacksWaitForMainLooper() {
+        val main=android.os.Looper.getMainLooper()
+        val events=mutableListOf<Pair<Int,Boolean>>()
+        val billing=BillingManager(ctx) { events.add(it to (android.os.Looper.myLooper()===main)) }
+        billing.process(emptyList(),true)
+        val ok=com.android.billingclient.api.BillingResult.newBuilder().setResponseCode(0).build()
+        val owned=Purchase("""{"productId":"$PRODUCT_ID","purchaseState":0,"acknowledged":true,"purchaseToken":"worker"}""","")
+        Thread { billing.onPurchasesUpdated(ok,mutableListOf(owned)) }.apply { start(); join() }
+        assertFalse(billing.pro)
+        assertTrue(events.isEmpty())
+        org.robolectric.Shadows.shadowOf(main).idle()
+        assertTrue(billing.pro)
+        assertEquals(listOf(R.string.saved to true),events)
+        Thread { billing.onBillingServiceDisconnected() }.apply { start(); join() }
+        org.robolectric.Shadows.shadowOf(main).idle()
+        assertFalse(billing.loading)
+        billing.close()
+        org.robolectric.Shadows.shadowOf(main).idleFor(java.time.Duration.ofSeconds(2))
+        assertFalse(billing.loading)
     }
 }

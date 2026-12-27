@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="com.android.vending.BILLING"/>
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService"/></intent>
+    </queries>
     <application android:label="TurnIndex" android:theme="@style/TurnIndex"
         android:roundIcon="@mipmap/ic_launcher_round" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:supportsRtl="true">

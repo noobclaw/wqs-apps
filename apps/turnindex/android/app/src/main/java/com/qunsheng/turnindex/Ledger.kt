@@ -9,7 +9,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.serialization.*
 import kotlinx.serialization.json.Json
-import kotlin.math.sqrt
+import kotlin.math.*
+import java.nio.file.AtomicMoveNotSupportedException
 
 fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%60)
 @Serializable data class Speaker(val id:Int,val name:String,val color:Int)
@@ -17,11 +18,67 @@ fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%
     val badge get() = "[${clockText(startMs)}]"
 }
 @Serializable data class Rule(val wrong:String,val right:String)
+// Normalized autocorrelation at ~4 kHz and relative high-band energy.
+// Keep running means, not PCM, in the checkpoint for unfinished turns.
+@Serializable data class Voice(val pitch:Double=0.0,val brightness:Double=0.0,val count:Int=0) {
+    fun include(v:Voice):Voice {
+        if(v.count==0) return this
+        return Voice(pitch+(v.pitch-pitch)/(count+1),brightness+(v.brightness-brightness)/(count+1),count+1)
+    }
+    fun distance(v:Voice)=hypot(pitch-v.pitch,0.4*(brightness-v.brightness))
+    companion object {
+        fun measure(pcm:ShortArray,pos:Int,n:Int,rate:Int):Voice {
+            val step=maxOf(1,rate/4000)
+            val hz=rate.toDouble()/step
+            val x=DoubleArray((n+step-1)/step) { pcm[pos+it*step]/32768.0 }
+            if(x.size<16) return Voice()
+            var energy=0.0
+            var high=0.0
+            for(j in 1 until x.size) {
+                energy+=x[j]*x[j]
+                val d=x[j]-x[j-1]
+                high+=d*d
+            }
+            var previous=0.0
+            var peak=0.0
+            for(lag in maxOf(2,(hz/450).toInt())..minOf(x.size*2/3,(hz/75).toInt())) {
+                var a=0.0
+                var b=0.0
+                var cross=0.0
+                for(j in lag until x.size) {
+                    a+=x[j]*x[j]
+                    b+=x[j-lag]*x[j-lag]
+                    cross+=x[j]*x[j-lag]
+                }
+                val correlation=cross/maxOf(1e-15,sqrt(a*b))
+                if(peak>0.75 && peak>previous && peak>=correlation)
+                    return Voice(log2(hz/(lag-1)),sqrt(high/maxOf(energy,1e-15)),1)
+                previous=peak
+                peak=correlation
+            }
+            return Voice()
+        }
+    }
+}
+@Serializable data class Analysis(
+    var noise:Double=0.0003,var peak:Double=0.0,var onset:Voice=Voice(),var voice:Voice=Voice(),
+    val centers:MutableMap<Int,Voice> = mutableMapOf()
+) {
+    fun classify(fallback:Int):Int {
+        if(voice.count==0) return fallback
+        val nearest=centers.keys.sorted().minByOrNull { centers.getValue(it).distance(voice) }
+        val id=if(nearest!=null && (centers.size>=4 || centers.getValue(nearest).distance(voice)<0.32))
+            nearest else (0..3).first { it !in centers }
+        centers[id]=(centers[id] ?: Voice()).include(voice)
+        return id
+    }
+}
 @Serializable data class Project(
     val id:String, val title:String, val audio:String, val sample:Boolean, val rate:Int, val frames:Long,
     val speakers:List<Speaker>, val turns:List<Turn> = emptyList(), val wave:List<Int> = List(112){0},
     val cursor:Long=0, val active:Long = -1, val voicedEnd:Long=0, val edited:Boolean=false,
-    val pendingWords:List<String> = emptyList()
+    val pendingWords:List<String> = emptyList(),
+    val analysis:Analysis=Analysis(),val speakerLabel:String="Speaker",val speechUnavailable:Boolean=false
 ) {
     val duration get() = (frames*1000+rate-1)/rate
     val complete get() = cursor>=frames
@@ -39,7 +96,9 @@ fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%
     }
     fun merge(from:Int,to:Int):Project {
         require(from!=to && speakers.any { it.id==to })
-        return copy(speakers=speakers.filterNot { it.id==from },
+        val centers=analysis.centers.toMutableMap()
+        centers.remove(from)?.let { centers[to]=(centers[to] ?: Voice()).include(it) }
+        return copy(analysis=analysis.copy(centers=centers),speakers=speakers.filterNot { it.id==from },
             turns=turns.map { if(it.speaker==from) it.copy(speaker=to) else it },edited=true)
     }
     fun change(s:Speaker) = copy(speakers=speakers.map { if(it.id==s.id) s else it },edited=true)
@@ -51,6 +110,20 @@ fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%
         var end = voicedEnd
         val peaks = wave.toMutableList()
         val items = turns.toMutableList()
+        val roster=speakers.toMutableList()
+        val state=analysis.copy(centers=analysis.centers.toMutableMap())
+        fun finish() {
+            if(start<0) return
+            if(end-start>=100) {
+                val id=state.classify(roster.firstOrNull()?.id ?: 0)
+                if(roster.none { it.id==id }) roster.add(Speaker(id,"$speakerLabel ${id+1}",id))
+                items.add(Turn(start,end,id))
+            }
+            start=-1
+            state.voice=Voice()
+            state.onset=Voice()
+            state.peak=0.0
+        }
         val window = rate/50
         for (pos in pcm.indices step window) {
             val n = minOf(window,pcm.size-pos)
@@ -65,26 +138,40 @@ fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%
             val time=frame*1000/rate
             frame+=n
             val now=frame*1000/rate
-            if(rms>0.012) {
+            val feature=if(rms>0.0005) Voice.measure(pcm,pos,n,rate) else Voice()
+            val gate=maxOf(0.0005,state.noise*(if(feature.count>0) 1.6 else 2.8))
+            if(rms<=gate || (start<0 && feature.count==0)) {
+                state.noise+=(rms-state.noise)*(if(rms>gate) 0.25 else 0.08)
+            } else if(rms>minOf(0.012,state.peak*0.15) || time-end>=180) {
+                if(start>=0 && time-end>=180 && state.onset.count>0 && feature.count>0 &&
+                    abs(feature.pitch-state.onset.pitch)>0.14) finish()
                 if(start<0) start=time
+                if(state.onset.count==0) state.onset=feature
+                state.voice=state.voice.include(feature)
+                state.peak=maxOf(state.peak,rms)
                 end=now
             }
-            if(start>=0 && (now-end>=140 || frame==frames || now-start>=15000)) {
-                if(end-start>=100) items.add(Turn(start,end,speakers.first().id))
-                start=-1
-            }
+            if(start>=0 && (now-end>=450 || frame==frames || now-start>=15000)) finish()
         }
-        return copy(cursor=frame,active=start,voicedEnd=end,wave=peaks,turns=items)
+        val people=if(frame==frames) {
+            val used=items.map { it.speaker }.toSet()
+            if(used.isEmpty()) roster.take(1) else roster.filter { it.id in used }
+        } else roster
+        return copy(cursor=frame,active=start,voicedEnd=end,wave=peaks,turns=items,speakers=people,analysis=state)
     }
     fun alias(i:Int)="Speaker "+('A'+i)
     fun quote(anonymous:Boolean):String {
         val quote=turns.firstOrNull { it.pinned && it.text.isNotBlank() } ?: turns.firstOrNull { it.text.isNotBlank() }
         var text=quote?.text ?: turns.firstOrNull()?.badge ?: clockText(duration)
         if(anonymous) {
+            val names=mutableMapOf<String,String>()
             speakers.forEachIndexed { i,s ->
-                for(name in listOf(s.name)+s.name.split(" ")) if(name.isNotEmpty()) text=text.replace(name,alias(i),true)
+                for(name in listOf(s.name)+s.name.split(" ")) if(name.any { it.isLetter() }) names[name.lowercase()]=alias(i)
             }
-            text=text.replace(title,"…",true)
+            if(title.isNotEmpty()) names[title.lowercase()]="…"
+            val alternatives=names.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+            if(names.isNotEmpty()) text=Regex("""(?i)(?<![\p{L}\p{N}_])($alternatives)(?![\p{L}\p{N}_])""")
+                .replace(text) { names[it.value.lowercase()] ?: "…" }
         }
         return text
     }
@@ -98,9 +185,13 @@ fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%
     val rules:List<Rule> = listOf(Rule("field note","Fieldnote"),Rule("at less","Atlas"),Rule("kubernets","Kubernetes")),
     val undo:Map<String,List<String>> = emptyMap(),
     val anonymize:Boolean=true, val language:String="en",
-    val first:Long=System.currentTimeMillis(), val last:Long=0
+    val first:Long=System.currentTimeMillis(), val last:Long=0,val deletedUsage:Long=0
 ) {
-    val used get()=projects.filterNot { it.sample }.sumOf { it.duration }
+    fun delete(id:String):Library {
+        val item=projects.find { it.id==id && !it.sample } ?: return this
+        return copy(projects=projects-item,deletedUsage=deletedUsage+item.duration,undo=undo-id)
+    }
+    val used get()=deletedUsage+projects.filterNot { it.sample }.sumOf { it.duration }
     fun permits(ms:Long,pro:Boolean)=pro || used+ms<=1_200_000
     fun review(now:Long,completed:Boolean,blocked:Boolean)=completed && !blocked && now-first>=300000 && (last==0L || now-last>=30L*86400000)
     fun replace(p:Project)=copy(projects=projects.map { if(it.id==p.id) p else it })
@@ -125,11 +216,29 @@ fun clockText(ms:Long) = String.format(Locale.ROOT,"%02d:%02d",ms/60000,ms/1000%
 }
 val codec=Json { encodeDefaults=true }
 class Journal(private val file:File) {
-    fun read():Library = codec.decodeFromString(file.readText())
+    fun read():Library = codec.decodeFromString<Library>(file.readText()).also { lib ->
+        require(lib.language in tags && lib.projects.isNotEmpty() && lib.projects.all { p ->
+            p.rate in 1000..384000 && p.frames>0 && p.cursor in 0..p.frames && p.wave.isNotEmpty() &&
+                p.speakers.isNotEmpty() && p.speakers.all { it.color in 0..3 } && p.audio==File(p.audio).name && p.audio !in listOf("",".","..") &&
+                p.turns.all { t -> t.startMs>=0 && t.endMs>t.startMs && t.endMs<=p.duration && p.speakers.any { it.id==t.speaker } }
+        })
+    }
+    fun loadOrRecover(fresh:Library):Library {
+        if(file.exists()) try { return read() } catch(_:IllegalArgumentException) {
+            val backup=File(file.parentFile,file.name+".bak")
+            Files.move(file.toPath(),backup.toPath(),StandardCopyOption.REPLACE_EXISTING)
+        }
+        save(fresh)
+        return fresh
+    }
     fun save(value:Library) {
         val tmp=File(file.parentFile,file.name+".new")
         tmp.outputStream().use { it.write(codec.encodeToString(value).toByteArray()); it.fd.sync() }
-        Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE)
+        try {
+            Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE)
+        } catch(_:AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 }
 object Export {

@@ -46,4 +46,13 @@
     <string name="speech">選択した録音を端末内で音声認識します。</string>
     <string name="speaker">話者</string>
     <string name="index_info">音声索引 · 時刻を押して聞き取り入力。</string>
+    <string name="speech_denied">音声認識がオフです。このデバイスで文字起こしをするには、設定でアクセスを許可してください。</string>
+    <string name="speech_restricted">このデバイスでは音声認識が制限されています。設定を確認してください。</string>
+    <string name="speech_offline">この言語またはデバイスではオフラインの文字起こしを利用できません。話者ラベルとタイムスタンプは利用できます。</string>
+    <string name="open_settings">設定を開く</string>
+    <string name="price_retry">価格を取得できません。タップして再試行してください。</string>
+    <string name="restored">購入を復元しました。</string>
+    <string name="nothing_restore">復元できる購入がありません。</string>
+    <string name="delete_project">プロジェクトを削除</string>
+    <string name="cancel">キャンセル</string>
 </resources>

@@ -46,4 +46,13 @@
     <string name="speech">Reconocer voz en este dispositivo.</string>
     <string name="speaker">Hablante</string>
     <string name="index_info">Índice de audio · Toca la hora para escuchar y transcribir.</string>
+    <string name="speech_denied">El reconocimiento de voz está desactivado. Permite el acceso en Ajustes para transcribir en este dispositivo.</string>
+    <string name="speech_restricted">El reconocimiento de voz está restringido en este dispositivo. Revisa los ajustes.</string>
+    <string name="speech_offline">La transcripción sin conexión no está disponible para este idioma o dispositivo. Se mantienen los hablantes y las marcas de tiempo.</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="price_retry">Precio no disponible. Toca para reintentar.</string>
+    <string name="restored">Compra restaurada.</string>
+    <string name="nothing_restore">No se encontraron compras para restaurar.</string>
+    <string name="delete_project">Eliminar proyecto</string>
+    <string name="cancel">Cancelar</string>
 </resources>

@@ -16,16 +16,16 @@ struct QuoteCard: View {
             Text("“"+p.quote(anonymous)+"”").font(.system(size:72,weight:.medium,design:.serif)).minimumScaleFactor(0.64).lineLimit(6)
             Spacer()
             HStack(spacing:0) {
-                ForEach(p.speakers.indices,id:\.self) { i in
-                    Color.voices[p.speakers[i].color].frame(width:CGFloat(p.percentages()[i])*9.2,height:24)
+                ForEach(p.speakers) { speaker in
+                    Color.voices[speaker.color].frame(width:CGFloat(p.percentage(speaker))*9.2,height:24)
                 }
             }.clipShape(Capsule())
-            ForEach(p.speakers.indices,id:\.self) { i in
+            ForEach(p.speakers) { speaker in
                 HStack {
-                    Text(anonymous ? p.alias(i):p.speakers[i].name).lineLimit(1).minimumScaleFactor(0.5)
+                    Text(anonymous ? p.alias(p.speakers.firstIndex(of:speaker) ?? 0):speaker.name).lineLimit(1).minimumScaleFactor(0.5)
                     Spacer()
-                    Text("\(p.percentages()[i])%").monospacedDigit()
-                }.foregroundStyle(Color.voices[p.speakers[i].color])
+                    Text("\(p.percentage(speaker))%").monospacedDigit()
+                }.foregroundStyle(Color.voices[speaker.color])
             }.font(.system(size:40,weight:.semibold))
             Divider()
             Text("Made with TurnIndex").font(.custom("SpaceGrotesk-SemiBold",fixedSize:38))
@@ -59,25 +59,25 @@ struct Roster: View {
         HStack { Text(m.t("speakers")).font(.title2.bold()); Spacer(); Text(m.p.title).font(.footnote) }
         SpeakerTimelineBar(p:m.p)
         VStack(spacing:16) {
-            ForEach(m.p.speakers.indices,id:\.self) { i in
-                let person = m.p.speakers[i]
+            let projectID = m.p.id
+            ForEach(m.p.speakers) { person in
                 let layout = size > .large || m.language == "de" ? AnyLayout(VStackLayout(alignment:.leading)):AnyLayout(HStackLayout())
                 layout {
                     Menu {
                         ForEach(0..<4) { c in
-                            Button { m.edit { $0.speakers[i].color = c } } label: { Text("● \(c+1)").foregroundStyle(Color.voices[c]) }
+                            Button { m.edit(projectID) { $0.editSpeaker(person.id) { $0.color = c } } } label: { Text("● \(c+1)").foregroundStyle(Color.voices[c]) }
                         }
                     } label: {
                         Text(person.name.split(separator:" ").compactMap { $0.first }.prefix(2).map(String.init).joined())
                             .font(.system(size:14,weight:.bold)).foregroundStyle(Color.voices[person.color])
                             .frame(width:42,height:42).background(Color.voices[person.color].opacity(0.15),in:Circle())
                     }
-                    TextField(m.t("speaker"),text:Binding(get:{person.name},set:{ value in m.edit { $0.speakers[i].name = value } }),axis:.vertical)
+                    TextField(m.t("speaker"),text:Binding(get:{person.name},set:{ value in m.edit(projectID) { $0.editSpeaker(person.id) { $0.name = value } } }),axis:.vertical)
                         .textFieldStyle(.roundedBorder)
-                    Text("\(m.p.percentages()[i])%").foregroundStyle(Color.voices[person.color])
+                    Text("\(m.p.percentage(person))%").foregroundStyle(Color.voices[person.color])
                     Menu(m.t("merge")) {
                         ForEach(m.p.speakers.filter { $0.id != person.id }) { s in
-                            Button(s.name) { m.edit { $0.merge(person.id,into:s.id) } }
+                            Button(s.name) { m.edit(projectID) { $0.merge(person.id,into:s.id) } }
                         }
                     }.disabled(m.p.speakers.count<2)
                 }.font(.subheadline)
@@ -87,12 +87,12 @@ struct Roster: View {
         }
         if m.page == .speakers { Text(m.t("glossary")).font(.title2.bold()).accessibilityIdentifier("glossary") }
         VStack(spacing:11) {
-            ForEach(m.library.rules.indices,id:\.self) { i in
+            ForEach(m.library.rules) { rule in
                 HStack {
-                    Text(m.library.rules[i].wrong).frame(maxWidth:.infinity,alignment:.leading)
+                    Text(rule.wrong).frame(maxWidth:.infinity,alignment:.leading)
                     Text("→").foregroundStyle(Color.copper)
-                    Text(m.library.rules[i].right).bold().frame(maxWidth:.infinity,alignment:.leading)
-                    Button { _ = m.update { $0.rules.remove(at:i) } } label: { Image(systemName:"trash") }.accessibilityLabel(m.t("remove"))
+                    Text(rule.right).bold().frame(maxWidth:.infinity,alignment:.leading)
+                    Button { _ = m.update { $0.removeRule(rule.id) } } label: { Image(systemName:"trash") }.accessibilityLabel(m.t("remove"))
                 }
                 Divider()
             }
@@ -153,10 +153,15 @@ struct Panels: View {
             }.padding(16)
         }.scrollDismissesKeyboard(.interactively)
     }
+    @State private var image:UIImage?
+    private struct CardKey:Equatable { let project:Project; let anonymous:Bool }
     @ViewBuilder var share:some View {
-        let image = QuoteCard(p:m.p,anonymous:m.library.anonymize).render()
+        let key = CardKey(project:m.p,anonymous:m.library.anonymize)
         Toggle(m.t("hide"),isOn:Binding(get:{m.library.anonymize},set:{ flag in m.update { $0.anonymize = flag } }))
             .accessibilityIdentifier("hide")
+            .onChange(of:key,initial:true) { _,current in
+                image = QuoteCard(p:current.project,anonymous:current.anonymous).render()
+            }
         if let image {
             Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:m.page == .settings ? 185:355)
                 .clipShape(RoundedRectangle(cornerRadius:16)).frame(maxWidth:.infinity)
@@ -187,7 +192,7 @@ struct Panels: View {
         }.accessibilityIdentifier("pro")
         VStack {
             Menu {
-                ForEach(languages.indices,id:\.self) { i in Button(nativeNames[i]) { m.language = languages[i] } }
+                ForEach(languages,id:\.self) { tag in Button(nativeNames[languages.firstIndex(of:tag) ?? 0]) { m.language = tag } }
             } label: { row("language","globe",nativeNames[languages.firstIndex(of:m.language) ?? 0]) }.accessibilityIdentifier("language")
             Divider()
             Link(destination:privacyURL) { row("privacy","hand.raised","bigpump.cc") }.accessibilityIdentifier("privacy")
@@ -204,18 +209,23 @@ struct Panels: View {
         VStack(spacing:17) {
             if let hero = heroImage() { Image(uiImage:hero).resizable().frame(width:126,height:126) }
             Text("TurnIndex Pro").font(.custom("SpaceGrotesk-SemiBold",size:34))
-            Text((store.product?.displayPrice ?? "$19.99")+" "+m.t("once")).font(.title3.bold()).foregroundStyle(Color.copper)
+            if store.busy || store.loading { ProgressView() }
+            if let price = store.product?.displayPrice {
+                Text(price+" "+m.t("once")).font(.title3.bold()).foregroundStyle(Color.copper)
+            } else if !store.loading {
+                Button(m.t("price_retry")) { Task { await store.reload() } }
+            }
             VStack(alignment:.leading,spacing:18) {
                 Label(m.t("unlimited"),systemImage:"infinity")
                 Label(m.t("resume_info"),systemImage:"waveform")
                 Label(m.t("private_info"),systemImage:"checkmark.shield")
             }.font(.headline).slab()
             Button(m.t(store.pro ? "saved":"unlock")) { Task { await store.purchase(restore:false) } }
-                .buttonStyle(ActionStyle()).disabled(store.busy || store.pro).accessibilityIdentifier("unlock")
+                .buttonStyle(ActionStyle()).disabled(store.busy || store.loading || store.pro || store.product == nil).accessibilityIdentifier("unlock")
             Button(m.t("restore")) { Task { await store.purchase(restore:true) } }.disabled(store.busy).accessibilityIdentifier("restore")
             Text(m.t("free_export")).font(.footnote)
             Link(m.t("privacy"),destination:privacyURL).accessibilityIdentifier("privacy")
-        }.frame(maxWidth:.infinity)
+        }.frame(maxWidth:.infinity).task { await store.reload() }
     }
 }
 

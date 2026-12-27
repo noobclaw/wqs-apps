@@ -127,7 +127,7 @@ struct Conversation: View {
     @ObservedObject var m:Workbench
     @ObservedObject var audio:Transport
     let turn: Turn
-    let index:Int
+    let projectID:String
     let query:String
     @State var editing = false
     @FocusState var focused:Bool
@@ -140,7 +140,10 @@ struct Conversation: View {
                 Adaptive {
                     Menu {
                         ForEach(m.p.speakers) { person in
-                            Button(person.name) { m.edit { $0.turns[index].speaker = person.id } }
+                            Button(person.name) { m.edit(projectID) { p in
+                                guard p.speakers.contains(where:{ $0.id == person.id }) else { return }
+                                p.editTurn(turn.id) { $0.speaker = person.id }
+                            } }
                         }
                     } label: { Text("● "+s.name).foregroundStyle(color).chip(color.opacity(0.12)) }
                     Button(turn.badge) {
@@ -148,12 +151,12 @@ struct Conversation: View {
                     }.font(.footnote.monospaced()).foregroundStyle(active ? Color.paper:.muted).chip(active ? .copper:.soft)
                 }
                 Spacer()
-                Button { m.edit { $0.turns[index].pinned.toggle() } } label: {
+                Button { m.edit(projectID) { $0.editTurn(turn.id) { $0.pinned.toggle() } } } label: {
                     Image(systemName:turn.pinned ? "star.fill":"star").foregroundStyle(turn.pinned ? Color.copper:.muted).frame(width:36,height:36)
                 }
             }.font(.footnote.bold())
             if editing {
-                TextField(m.t("edit"),text:Binding(get:{ turn.text },set:{ value in m.edit { $0.turns[index].text = value } }),axis:.vertical)
+                TextField(m.t("edit"),text:Binding(get:{ turn.text },set:{ value in m.edit(projectID) { $0.editTurn(turn.id) { $0.text = value } } }),axis:.vertical)
                     .focused($focused).onAppear { focused = true }
                 Button(m.t("done")) { editing = false }
             } else {
@@ -175,9 +178,10 @@ struct Home: View {
     @State var query = ""
     @State var stars = false
     @Environment(\.dynamicTypeSize) var size
-    var matches: [Int] {
-        m.p.turns.indices.filter { i in
-            let turn = m.p.turns[i]
+    @State private var deleting:Project?
+    @Environment(\.openURL) private var openURL
+    var matches: [Turn] {
+        m.p.turns.filter { turn in
             return (!stars || turn.pinned) && (query.isEmpty || turn.text.localizedCaseInsensitiveContains(query) || m.p.person(turn).name.localizedCaseInsensitiveContains(query))
         }
     }
@@ -192,25 +196,29 @@ struct Home: View {
                 }.font(.system(size:22))
                 if size.isAccessibilitySize {
                     Menu {
-                        ForEach(m.library.projects.indices,id:\.self) { i in
-                            Button(m.library.projects[i].title) {
-                                m.transport.stop(); m.index = i; query = ""; stars = false
+                        ForEach(m.library.projects) { project in
+                            Button(project.title) {
+                                m.select(project.id); query = ""; stars = false
                             }
                         }
                     } label: { Text(m.p.title+" ▾").font(.headline) }.disabled(m.running)
                 } else {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack {
-                        ForEach(m.library.projects.indices,id:\.self) { i in
-                            Button(m.library.projects[i].title) {
-                                m.transport.stop(); m.index = i; query = ""; stars = false
-                            }.foregroundStyle(i==m.index ? Color.paper:.muted).chip(i==m.index ? .ink:.soft)
+                        ForEach(m.library.projects) { project in
+                            Button(project.title) {
+                                m.select(project.id); query = ""; stars = false
+                            }.foregroundStyle(project.id==m.p.id ? Color.paper:.muted).chip(project.id==m.p.id ? .ink:.soft)
                         }
                     }
                 }.font(.subheadline.bold()).disabled(m.running)
                 }
                 Adaptive {
                     Button("+ "+m.t("import_audio")) { m.picker = true }.foregroundStyle(Color.copper).chip(Color.copper.opacity(0.12)).disabled(m.running)
+                    if !m.p.sample {
+                        Button(role:.destructive) { deleting = m.p } label: { Image(systemName:"trash") }
+                            .accessibilityLabel(m.t("delete_project")).disabled(m.running)
+                    }
                     if m.importing { ProgressView() }
                     if !m.p.complete {
                         Button(m.t(m.running ? "pause":"resume")+" \(m.p.cursor*100/m.p.frames)%") {
@@ -218,6 +226,14 @@ struct Home: View {
                         }
                     }
                 }.font(.footnote.bold()).frame(maxWidth:.infinity,alignment:.leading)
+                if let key = m.p.speechNotice {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(m.t(key)).font(.footnote)
+                        if key == "speech_denied" || key == "speech_restricted" {
+                            Button(m.t("open_settings")) { openURL(URL(string:UIApplication.openSettingsURLString)!) }
+                        }
+                    }.slab()
+                }
                 Deck(m:m,audio:m.transport)
                 HStack {
                     Image(systemName:"magnifyingglass").font(.system(size:18))
@@ -230,8 +246,9 @@ struct Home: View {
                 }.padding(10).background(Color.soft,in:RoundedRectangle(cornerRadius:12)).foregroundStyle(Color.muted)
                 if !m.p.sample && m.p.turns.contains(where:{$0.text.isEmpty}) { Text(m.t("index_info")).font(.footnote).foregroundStyle(Color.muted) }
                 if matches.isEmpty { Text(m.t("empty")) }
-                ForEach(matches,id:\.self) { i in
-                    Conversation(m:m,audio:m.transport,turn:m.p.turns[i],index:i,query:query).disabled(m.running)
+                let projectID = m.p.id
+                ForEach(matches) { turn in
+                    Conversation(m:m,audio:m.transport,turn:turn,projectID:projectID,query:query).disabled(m.running)
                     Divider()
                 }.id(m.p.id)
                 if size.isAccessibilitySize { actions }
@@ -240,6 +257,10 @@ struct Home: View {
         .safeAreaInset(edge:.bottom) {
             if !size.isAccessibilitySize { actions.padding(.horizontal,16).padding(.vertical,8).background(Color.paper) }
         }.disabled(m.importing)
+        .confirmationDialog(m.t("delete_project"),isPresented:Binding(get:{ deleting != nil },set:{ if !$0 { deleting = nil } }),
+                            titleVisibility:.visible,presenting:deleting) { item in
+            Button(m.t("remove"),role:.destructive) { m.delete(item.id) }
+        } message: { item in Text(item.title) }
     }
     var actions: some View {
         let layout = size > .xLarge || m.language == "de" ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())

@@ -46,4 +46,13 @@
     <string name="speech">Recognize speech in selected recordings on this device.</string>
     <string name="speaker">Speaker</string>
     <string name="index_info">Audio index · Tap a timestamp to listen and transcribe.</string>
+    <string name="speech_denied">Speech recognition is off. Allow access in Settings to transcribe on this device.</string>
+    <string name="speech_restricted">Speech recognition is restricted on this device. Check your settings.</string>
+    <string name="speech_offline">Offline transcription is unavailable for this language or device. Speaker labels and timestamps are still available.</string>
+    <string name="open_settings">Open Settings</string>
+    <string name="price_retry">Price unavailable. Tap to retry.</string>
+    <string name="restored">Purchase restored.</string>
+    <string name="nothing_restore">No purchase found to restore.</string>
+    <string name="delete_project">Delete project</string>
+    <string name="cancel">Cancel</string>
 </resources>

@@ -46,4 +46,13 @@
     <string name="speech">Riconosci la voce sul dispositivo.</string>
     <string name="speaker">Relatore</string>
     <string name="index_info">Indice audio · Tocca l’ora per ascoltare e trascrivere.</string>
+    <string name="speech_denied">Il riconoscimento vocale è disattivato. Consenti l’accesso nelle impostazioni per trascrivere su questo dispositivo.</string>
+    <string name="speech_restricted">Il riconoscimento vocale è limitato su questo dispositivo. Controlla le impostazioni.</string>
+    <string name="speech_offline">La trascrizione offline non è disponibile per questa lingua o dispositivo. Le etichette dei parlanti e i riferimenti temporali restano disponibili.</string>
+    <string name="open_settings">Apri impostazioni</string>
+    <string name="price_retry">Prezzo non disponibile. Tocca per riprovare.</string>
+    <string name="restored">Acquisto ripristinato.</string>
+    <string name="nothing_restore">Nessun acquisto da ripristinare.</string>
+    <string name="delete_project">Elimina progetto</string>
+    <string name="cancel">Annulla</string>
 </resources>

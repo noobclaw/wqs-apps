@@ -45,3 +45,12 @@
 "speech" = "在本机识别所选录音。";
 "speaker" = "说话人";
 "index_info" = "音频索引 · 点时间戳回听并输入。";
+"speech_denied" = "语音识别已关闭。请在设置中允许访问，以在此设备上转写。";
+"speech_restricted" = "此设备限制了语音识别。请检查设置。";
+"speech_offline" = "此语言或设备无法使用离线转写。仍可查看说话人标签和时间戳。";
+"open_settings" = "打开设置";
+"price_retry" = "无法获取价格，点按重试。";
+"restored" = "已恢复购买。";
+"nothing_restore" = "未找到可恢复的购买项目。";
+"delete_project" = "删除项目";
+"cancel" = "取消";

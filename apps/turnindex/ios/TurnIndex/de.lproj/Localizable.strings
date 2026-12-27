@@ -45,3 +45,12 @@
 "speech" = "Ausgewählte Aufnahmen auf diesem Gerät erkennen.";
 "speaker" = "Person";
 "index_info" = "Audioindex · Zeit antippen, anhören und Text eingeben.";
+"speech_denied" = "Die Spracherkennung ist aus. Erlaube den Zugriff in den Einstellungen, um auf diesem Gerät zu transkribieren.";
+"speech_restricted" = "Die Spracherkennung ist auf diesem Gerät eingeschränkt. Prüfe die Einstellungen.";
+"speech_offline" = "Für diese Sprache oder dieses Gerät ist keine Offline-Transkription verfügbar. Sprecher und Zeitstempel werden weiterhin angezeigt.";
+"open_settings" = "Einstellungen öffnen";
+"price_retry" = "Preis nicht verfügbar. Zum Wiederholen tippen.";
+"restored" = "Kauf wiederhergestellt.";
+"nothing_restore" = "Kein Kauf zum Wiederherstellen gefunden.";
+"delete_project" = "Projekt löschen";
+"cancel" = "Abbrechen";

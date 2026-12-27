@@ -45,3 +45,12 @@
 "speech" = "Reconnaître la parole sur cet appareil.";
 "speaker" = "Intervenant";
 "index_info" = "Index audio · Touchez l’heure pour écouter et transcrire.";
+"speech_denied" = "La reconnaissance vocale est désactivée. Autorisez son accès dans les réglages pour transcrire sur cet appareil.";
+"speech_restricted" = "La reconnaissance vocale est restreinte sur cet appareil. Vérifiez les réglages.";
+"speech_offline" = "La transcription hors ligne est indisponible pour cette langue ou cet appareil. Les locuteurs et les horodatages restent visibles.";
+"open_settings" = "Ouvrir les réglages";
+"price_retry" = "Prix indisponible. Touchez pour réessayer.";
+"restored" = "Achat restauré.";
+"nothing_restore" = "Aucun achat à restaurer.";
+"delete_project" = "Supprimer le projet";
+"cancel" = "Annuler";

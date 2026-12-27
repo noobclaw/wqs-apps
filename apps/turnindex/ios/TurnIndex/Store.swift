@@ -10,6 +10,7 @@ let nativeNames = ["English","繁體中文","简体中文","日本語","한국�
     @Published var pro = false
     @Published var product: Product?
     @Published var message: String?
+    @Published var loading = false
     @Published var busy = false
     private var observer: Task<Void,Never>?
 
@@ -24,6 +25,12 @@ let nativeNames = ["English","繁體中文","简体中文","日本語","한국�
             }
         }
         await refresh()
+        await reload()
+    }
+    func reload() async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
         product = try? await Product.products(for:[productID]).first
     }
     func refresh() async {
@@ -41,7 +48,7 @@ let nativeNames = ["English","繁體中文","简体中文","日本語","한국�
             if restore {
                 try await AppStore.sync()
                 await refresh()
-                if !pro { message = "error_message" }
+                message = pro ? "restored" : "nothing_restore"
                 return
             }
             if product == nil { product = try await Product.products(for:[productID]).first }

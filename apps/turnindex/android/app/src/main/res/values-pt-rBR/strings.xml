@@ -46,4 +46,13 @@
     <string name="speech">Reconhecer fala neste dispositivo.</string>
     <string name="speaker">Falante</string>
     <string name="index_info">Índice de áudio · Toque no horário para ouvir e digitar.</string>
+    <string name="speech_denied">O reconhecimento de fala está desativado. Permita o acesso nos ajustes para transcrever neste dispositivo.</string>
+    <string name="speech_restricted">O reconhecimento de fala está restrito neste dispositivo. Confira os ajustes.</string>
+    <string name="speech_offline">A transcrição offline não está disponível para este idioma ou dispositivo. Os falantes e as marcações de tempo continuam disponíveis.</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="price_retry">Preço indisponível. Toque para tentar de novo.</string>
+    <string name="restored">Compra restaurada.</string>
+    <string name="nothing_restore">Nenhuma compra encontrada para restaurar.</string>
+    <string name="delete_project">Excluir projeto</string>
+    <string name="cancel">Cancelar</string>
 </resources>

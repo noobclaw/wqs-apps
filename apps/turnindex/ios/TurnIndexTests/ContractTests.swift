@@ -2,10 +2,192 @@ import XCTest
 import UIKit
 import CryptoKit
 import AVFoundation
+import Speech
 import StoreKitTest
 @testable import TurnIndex
 
 final class ContractTests:XCTestCase {
+    private func recording(frames:Int = 16000) -> Project {
+        Project(id:"test",title:"memo",audio:"test.wav",sample:false,rate:16000,frames:frames,
+                speakers:[Speaker(id:0,name:"Speaker 1",color:0)])
+    }
+
+    func testTwoSpeakersAcrossCheckpointsAndShortPause() throws {
+        func tone(_ hz:Double) -> [Float] {
+            (0..<9600).map { Float(0.004*sin(2*Double.pi*hz*Double($0)/16000)) }
+        }
+        let low = tone(130), pause = [Float](repeating:0,count:8000)
+        let pcm = low+pause+tone(260)+pause+low
+        var whole = recording(frames:pcm.count)
+        var resumed = whole
+        whole.consume(pcm)
+        XCTAssertEqual(whole.speakers.count,2)
+        XCTAssertEqual(whole.turns.map(\.speaker),[0,1,0])
+        for i in stride(from:0,to:pcm.count,by:3200) {
+            resumed.consume(Array(pcm[i..<min(i+3200,pcm.count)]))
+            resumed = try JSONDecoder().decode(Project.self,from:JSONEncoder().encode(resumed))
+        }
+        XCTAssertEqual(resumed,whole)
+
+        let single = low+Array(pause.prefix(4000))+low
+        var one = recording(frames:single.count)
+        one.consume(single)
+        XCTAssertEqual(one.turns.count,1)
+        XCTAssertEqual(one.speakers.count,1)
+    }
+
+    func testShortVoiceWindowHasNoValidLag() {
+        // At 6 kHz the minimum lag is 13, but 16 samples allow at most 10.
+        let samples = [Float](repeating:0.2,count:16)
+        XCTAssertEqual(Voice.measure(samples[...],rate:6000),Voice())
+    }
+
+    func testSpeechStatusLocaleAndSlices() {
+        XCTAssertEqual(LocalAudio.status(.denied,available:true).notice,"speech_denied")
+        XCTAssertEqual(LocalAudio.status(.restricted,available:false).notice,"speech_restricted")
+        XCTAssertEqual(LocalAudio.status(.authorized,available:false).notice,"speech_offline")
+        XCTAssertEqual(LocalAudio.status(.authorized,available:true),.authorized)
+        let jp = Locale(identifier:"ja_JP")
+        XCTAssertEqual(LocalAudio.locale("ja",supported:[jp]),jp)
+        XCTAssertEqual(LocalAudio.locale("ja",supported:[]),.current)
+        let source = (0..<9000).map { Float($0) }
+        var sizes = [Int](), samples = [Float]()
+        LocalAudio.slices(source) { slice in
+            XCTAssertEqual(slice.format.sampleRate,16000)
+            XCTAssertEqual(slice.format.channelCount,1)
+            sizes.append(Int(slice.frameLength))
+            samples.append(contentsOf:UnsafeBufferPointer(start:slice.floatChannelData![0],count:Int(slice.frameLength)))
+        }
+        XCTAssertEqual(sizes,[4096,4096,808])
+        XCTAssertEqual(samples,source)
+    }
+
+    func testQuietWordsExtendWithoutCrossingTurnBoundaries() {
+        var p = recording()
+        p.consume([Float](repeating:0,count:p.frames))
+        p.addWord("one",at:120,length:190)
+        p.addWord("two",at:340,length:180)
+        p.addWord("three",at:570,length:180)
+        XCTAssertEqual(p.turns,[Turn(startMs:120,endMs:750,speaker:0,text:"one two three")])
+        var active = p
+        active.active = 900
+        active.addWord("four",at:780,length:300)
+        XCTAssertEqual(active.turns[0].endMs,900)
+        var following = p
+        following.turns.append(Turn(startMs:910,endMs:990,speaker:0))
+        following.addWord("four",at:780,length:300)
+        XCTAssertEqual(following.turns[0].endMs,910)
+        p.addWord("four",at:780,length:300)
+        XCTAssertEqual(p.turns[0].endMs,p.duration)
+    }
+
+    func testAnonymizerPreservesNumbersAndOriginalText() {
+        var p = recording()
+        let original = "Speaker 1 has 10 minutes for MEMO"
+        p.addWord(original,at:0,length:500)
+        XCTAssertEqual(p.quote(true),"Speaker A has 10 minutes for …")
+        XCTAssertEqual(p.quote(false),original)
+    }
+
+    func testDeleteRetainsQuotaExactlyOnce() throws {
+        let item = recording()
+        var library = Library(projects:[item])
+        library.delete(item.id)
+        library.delete(item.id)
+        let saved = try JSONDecoder().decode(Library.self,from:JSONEncoder().encode(library))
+        XCTAssertTrue(saved.projects.isEmpty)
+        XCTAssertEqual(saved.used,item.duration)
+        XCTAssertTrue(saved.permits(1_199_000,pro:false))
+        XCTAssertFalse(saved.permits(1_199_001,pro:false))
+    }
+
+    func testCorruptJournalIsQuarantinedAndWritable() throws {
+        let journal = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let backup = journal.appendingPathExtension("bak")
+        defer {
+            try? FileManager.default.removeItem(at:journal)
+            try? FileManager.default.removeItem(at:backup)
+        }
+        let damaged = Data("{invalid".utf8)
+        try damaged.write(to:journal)
+        let fresh = Library(projects:[recording()])
+        var recovered = try Library.recover(journal,fresh:fresh)
+        XCTAssertEqual(recovered,fresh)
+        XCTAssertEqual(try Data(contentsOf:backup),damaged)
+        recovered.anonymize = false
+        try recovered.save(journal)
+        XCTAssertEqual(try Library.read(journal),recovered)
+    }
+
+    func testShortPacketsAccumulateAndStereoMixIsLinear() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate:16000,channels:2))
+        let scratch = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat:format,frameCapacity:8))
+        var samples = [Float](repeating:0,count:5)
+        var requests = [AVAudioFrameCount]()
+        let filled = try samples.withUnsafeMutableBufferPointer { destination in
+            try LocalAudio.readMono(into:destination,scratch:scratch) { packet,request in
+                requests.append(request)
+                packet.frameLength = min(2,request)
+                let channels = try XCTUnwrap(packet.floatChannelData)
+                for i in 0..<Int(packet.frameLength) {
+                    channels[0][i] = i == 0 ? 1 : -0.5
+                    channels[1][i] = 0.5
+                }
+            }
+        }
+        XCTAssertEqual(requests,[5,3,1])
+        XCTAssertEqual(filled.frames,5)
+        XCTAssertFalse(filled.eof)
+        XCTAssertEqual(samples,[0.75,0,0.75,0,0.75])
+        let end = try samples.withUnsafeMutableBufferPointer { destination in
+            try LocalAudio.readMono(into:destination,scratch:scratch) { _,_ in
+                throw NSError(domain:NSOSStatusErrorDomain,code:Int(kAudioFileEndOfFileError))
+            }
+        }
+        XCTAssertEqual(end.frames,0)
+        XCTAssertTrue(end.eof)
+    }
+
+    static func makeAAC(_ url:URL) throws {
+        let writer = try AVAudioFile(forWriting:url,settings:[
+            AVFormatIDKey:kAudioFormatMPEG4AAC, AVSampleRateKey:44100,
+            AVNumberOfChannelsKey:2, AVEncoderBitRateKey:96000
+        ])
+        let b = AVAudioPCMBuffer(pcmFormat:writer.processingFormat,frameCapacity:4410)!
+        b.frameLength = 4410
+        for i in 0..<4410 {
+            b.floatChannelData![0][i] = 0
+            b.floatChannelData![1][i] = Float(0.25*sin(2*Double.pi*130*Double(i)/44100))
+        }
+        for _ in 0..<213 { try writer.write(from:b) }
+    }
+    func testCompressedAACImportAndEarlyEOF() async throws {
+        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let url = root.appendingPathComponent("memo.m4a")
+        try Self.makeAAC(url)
+        let original = try Data(contentsOf:url)
+        let imported = try LocalAudio.copy(url,to:root)
+        let playback = root.appendingPathComponent(imported.audio)
+        let stored = try Data(contentsOf:playback)
+        XCTAssertTrue(stored == original && imported.rate == 16000 && imported.duration > 21000)
+        let file = try AVAudioFile(forReading:root.appendingPathComponent(imported.workingAudio!))
+        XCTAssertTrue(file.processingFormat.channelCount == 1 && file.length == imported.frames)
+        let partial = try await LocalAudio.chunk(imported,url:playback,recognize:false)
+        XCTAssertTrue(!partial.complete && partial.active >= 0)
+        var final = try await LocalAudio.chunk(partial,url:playback,recognize:false)
+        XCTAssertTrue(final.complete && final.cursor == imported.frames && final.active == -1 && final.turns.count >= 2)
+        var estimate = partial
+        estimate.frames += 777
+        let short = try await LocalAudio.chunk(estimate,url:playback,recognize:false)
+        XCTAssertTrue(short.complete && short.frames == imported.frames && short.turns == final.turns)
+        final.frames += 1
+        final.active = final.duration-250
+        final.voicedEnd = final.duration-1
+        let empty = try await LocalAudio.chunk(final,url:playback,recognize:false)
+        XCTAssertTrue(empty.complete && empty.frames == imported.frames && empty.active == -1 && empty.turns.count == final.turns.count+1)
+    }
     private func samples() throws -> [Project] {
         let url = try XCTUnwrap(Bundle.main.url(forResource:"samples",withExtension:"json"))
         return try JSONDecoder().decode([Project].self,from:Data(contentsOf:url))

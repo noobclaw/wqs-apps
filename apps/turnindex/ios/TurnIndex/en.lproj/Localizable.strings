@@ -45,3 +45,12 @@
 "speech" = "Recognize speech in selected recordings on this device.";
 "speaker" = "Speaker";
 "index_info" = "Audio index · Tap a timestamp to listen and transcribe.";
+"speech_denied" = "Speech recognition is off. Allow access in Settings to transcribe on this device.";
+"speech_restricted" = "Speech recognition is restricted on this device. Check your settings.";
+"speech_offline" = "Offline transcription is unavailable for this language or device. Speaker labels and timestamps are still available.";
+"open_settings" = "Open Settings";
+"price_retry" = "Price unavailable. Tap to retry.";
+"restored" = "Purchase restored.";
+"nothing_restore" = "No purchase found to restore.";
+"delete_project" = "Delete project";
+"cancel" = "Cancel";

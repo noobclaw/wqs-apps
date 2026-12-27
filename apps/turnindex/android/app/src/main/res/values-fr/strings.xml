@@ -46,4 +46,13 @@
     <string name="speech">Reconnaître la parole sur cet appareil.</string>
     <string name="speaker">Intervenant</string>
     <string name="index_info">Index audio · Touchez l’heure pour écouter et transcrire.</string>
+    <string name="speech_denied">La reconnaissance vocale est désactivée. Autorisez son accès dans les réglages pour transcrire sur cet appareil.</string>
+    <string name="speech_restricted">La reconnaissance vocale est restreinte sur cet appareil. Vérifiez les réglages.</string>
+    <string name="speech_offline">La transcription hors ligne est indisponible pour cette langue ou cet appareil. Les locuteurs et les horodatages restent visibles.</string>
+    <string name="open_settings">Ouvrir les réglages</string>
+    <string name="price_retry">Prix indisponible. Touchez pour réessayer.</string>
+    <string name="restored">Achat restauré.</string>
+    <string name="nothing_restore">Aucun achat à restaurer.</string>
+    <string name="delete_project">Supprimer le projet</string>
+    <string name="cancel">Annuler</string>
 </resources>

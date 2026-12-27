@@ -45,3 +45,12 @@
 "speech" = "在此裝置上辨識所選錄音。";
 "speaker" = "講者";
 "index_info" = "音訊索引 · 點時間戳記回聽並輸入。";
+"speech_denied" = "語音辨識已關閉。請在設定中允許存取，以在此裝置上轉錄。";
+"speech_restricted" = "此裝置限制了語音辨識。請檢查設定。";
+"speech_offline" = "此語言或裝置無法使用離線轉錄。仍可查看說話者標籤和時間戳記。";
+"open_settings" = "開啟設定";
+"price_retry" = "無法取得價格，點一下重試。";
+"restored" = "已回復購買項目。";
+"nothing_restore" = "找不到可回復的購買項目。";
+"delete_project" = "刪除專案";
+"cancel" = "取消";

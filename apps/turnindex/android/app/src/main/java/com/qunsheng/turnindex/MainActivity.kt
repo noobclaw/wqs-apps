@@ -67,6 +67,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.billing.refresh()
     }
+    override fun onStop() {
+        vm.pausePlayback()
+        super.onStop()
+    }
+    fun openStoreListing() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=com.qunsheng.turnindex")))
+        } catch(_:android.content.ActivityNotFoundException) {
+            openPage("https://play.google.com/store/apps/details?id=com.qunsheng.turnindex")
+        }
+    }
     fun requestRating() {
         val client = ReviewManagerFactory.create(this)
         client.requestReviewFlow().addOnSuccessListener { client.launchReviewFlow(this,it) }
