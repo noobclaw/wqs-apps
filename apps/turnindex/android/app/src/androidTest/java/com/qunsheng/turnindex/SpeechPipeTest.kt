@@ -6,7 +6,6 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.annotation.RequiresApi
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -18,7 +17,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion=33)
-@RequiresApi(33)
 class SpeechPipeTest {
     @Test(timeout=10000) fun earlyErrorWithFullPipeAndRetainedReader() = runBlocking {
         val ctx=ApplicationProvider.getApplicationContext<Context>()
