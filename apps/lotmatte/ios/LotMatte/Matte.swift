@@ -375,11 +375,16 @@ struct Plate {
                 (y > 0 && a[i-w] != a[i]) || (y+1 < h && a[i+w] != a[i]) {
                 // Bilateral kernel. Keep a small spatial contribution across strong edges.
                 var total = 0, weight = 0, best = i, score = Int.min
+                let center: Int = 4 * i
                 for yy in max(0,y-r)...min(h-1,y+r) {
                     for xx in max(0,x-r)...min(w-1,x+r) {
                         let j = yy*w+xx
                         let dist = abs(y-yy)+abs(x-xx)
-                        let diff = abs(Int(pixels[4*i])-Int(pixels[4*j])) + abs(Int(pixels[4*i+1])-Int(pixels[4*j+1])) + abs(Int(pixels[4*i+2])-Int(pixels[4*j+2]))
+                        let neighbor: Int = 4 * j
+                        let red: Int = abs(Int(pixels[center]) - Int(pixels[neighbor]))
+                        let green: Int = abs(Int(pixels[center + 1]) - Int(pixels[neighbor + 1]))
+                        let blue: Int = abs(Int(pixels[center + 2]) - Int(pixels[neighbor + 2]))
+                        let diff: Int = red + green + blue
                         let wt = max(1, (2*r+2-dist)*96/(32+diff))
                         weight += wt
                         total += wt*Int(a[j])
@@ -502,6 +507,43 @@ struct Plate {
         return try Plate(read(file,limit:limit))
     }
 
+    private static func scaleMask(_ mask: [UInt8], fromWidth: Int, fromHeight: Int,
+                                  toWidth: Int, toHeight: Int) -> [UInt8] {
+        if fromWidth == toWidth && fromHeight == toHeight { return mask }
+
+        // Map pixel centers to source coordinates with eight fractional bits.
+        func coordinate(_ index: Int, from source: Int, to target: Int) -> Int {
+            let center: Int = (2 * index + 1) * 128
+            let scaled: Int = center * source / target
+            return max(0, scaled - 128)
+        }
+
+        var output = [UInt8](repeating: 0, count: toWidth * toHeight)
+        for y in 0..<toHeight {
+            let sy: Int = coordinate(y, from: fromHeight, to: toHeight)
+            let top: Int = min(fromHeight - 1, sy >> 8)
+            let bottom: Int = min(fromHeight - 1, top + 1)
+            let topRow: Int = top * fromWidth
+            let bottomRow: Int = bottom * fromWidth
+            let fy: Int = sy & 255
+            for x in 0..<toWidth {
+                let sx: Int = coordinate(x, from: fromWidth, to: toWidth)
+                let left: Int = min(fromWidth - 1, sx >> 8)
+                let right: Int = min(fromWidth - 1, left + 1)
+                let fx: Int = sx & 255
+                let topLeft: Int = Int(mask[topRow + left])
+                let topRight: Int = Int(mask[topRow + right])
+                let bottomLeft: Int = Int(mask[bottomRow + left])
+                let bottomRight: Int = Int(mask[bottomRow + right])
+                let upper: Int = topLeft * (256 - fx) + topRight * fx
+                let lower: Int = bottomLeft * (256 - fx) + bottomRight * fx
+                let value: Int = upper * (256 - fy) + lower * fy
+                output[y * toWidth + x] = UInt8((value + 32768) >> 16)
+            }
+        }
+        return output
+    }
+
     // Release the Vision request and decoder before allocating the framed image.
     static func export(_ file: URL, recipe: Recipe, format: Format, vision: Bool) throws -> CGImage {
         let neural: ([UInt8],Int,Int)? = try autoreleasepool {
@@ -512,25 +554,13 @@ struct Plate {
         }
         let (originalW,originalH) = try dimensions(file)
         var plate = try autoreleasepool { try exportPlate(file,width:originalW,height:originalH) }
-        let w = plate.w, h = plate.h
-        let box = plate.cut(recipe,base:neural.map { mask,width,height in
-            if width == w && height == h { return mask }
-            var output = [UInt8](repeating:0,count:w*h)
-            for y in 0..<h {
-                let sy = max(0,(2*y+1)*height*128/h-128)
-                let top = min(height-1,sy>>8), bottom = min(height-1,top+1)
-                let fy = sy & 255
-                for x in 0..<w {
-                    let sx = max(0,(2*x+1)*width*128/w-128)
-                    let left = min(width-1,sx>>8), right = min(width-1,left+1)
-                    let fx = sx & 255
-                    let a = Int(mask[top*width+left])*(256-fx) + Int(mask[top*width+right])*fx
-                    let b = Int(mask[bottom*width+left])*(256-fx) + Int(mask[bottom*width+right])*fx
-                    output[y*w+x] = UInt8((a*(256-fy)+b*fy+32768)>>16)
-                }
-            }
-            return output
-        }).0
+        let base: [UInt8]?
+        if let (mask, width, height) = neural {
+            base = scaleMask(mask, fromWidth: width, fromHeight: height, toWidth: plate.w, toHeight: plate.h)
+        } else {
+            base = nil
+        }
+        let (box, _) = plate.cut(recipe, base: base)
         return try plate.framed(format,box:box,coverage:0,size:format.size(originalW,originalH)).0
     }
 
