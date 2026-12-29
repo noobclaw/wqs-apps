@@ -100,11 +100,30 @@ enum Checks {
         precondition(Words("en").area(combined,0)=="1.5 ft²")
         precondition(Words("de").area(combined,2)=="0,14 m²")
     }
+    static func subscription() {
+        let now=Date(timeIntervalSince1970:1_800_000_000)
+        let past=now.addingTimeInterval(-1), future=now.addingTimeInterval(1)
+        precondition(!SubscriptionTerm.isActive(revocationDate:nil,expirationDate:past,now:now))
+        precondition(!SubscriptionTerm.isActive(revocationDate:nil,expirationDate:now,now:now))
+        precondition(!SubscriptionTerm.isActive(revocationDate:past,expirationDate:future,now:now))
+        precondition(SubscriptionTerm.isActive(revocationDate:nil,expirationDate:future,now:now))
+        precondition(SubscriptionTerm.isActive(revocationDate:nil,expirationDate:nil,now:now))
+    }
     static func persistence(_ url:URL) throws {
         let storage=Storage(file:url)
         var b=Binder()
         precondition(b.valid && b.allows(false))
         let r=Room(x:0.125,y:5/25.4)
+        for pattern in patterns.indices {
+            var room=r
+            room.pattern=pattern
+            b.put(room)
+            precondition(b.allows(false)==(pattern<3) && b.allows(true))
+        }
+        var obstacle=r
+        obstacle.holes=[Hole(name:"Tub",x:5,y:5,w:24,h:16)]
+        b.put(obstacle)
+        precondition(!b.allows(false) && b.allows(true))
         b.put(r); precondition(b.allows(false))
         try storage.write(b)
         precondition(storage.recover()==b)

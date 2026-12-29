@@ -24,8 +24,9 @@ import UniformTypeIdentifiers
     }
 }
 struct Safari: UIViewControllerRepresentable {
+    let address:String
     func makeUIViewController(context:Context)->SFSafariViewController {
-        SFSafariViewController(url:URL(string:"https://bigpump.cc/privacy/")!)
+        SFSafariViewController(url:URL(string:address)!)
     }
     func updateUIViewController(_ view:SFSafariViewController,context:Context) {}
 }
@@ -56,7 +57,8 @@ struct Root: View {
                 case .dimensions: Dimensions().presentationDetents([.fraction(0.68),.large])
                 case .unlock: Paywall()
                 case .share: Share()
-                case .privacy: Safari()
+                case .privacy: Safari(address:"https://bigpump.cc/privacy/")
+                case .terms: Safari(address:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")
                 default:
                     NavigationStack {
                         List { panelList(panel) }.navigationTitle(t(panel.rawValue))

@@ -1,5 +1,7 @@
 package com.qunsheng.tilegrid
 
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.Purchase
 import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.serialization.encodeToString
@@ -10,6 +12,20 @@ import java.util.concurrent.Executors
 import kotlin.math.*
 
 class CoreTest {
+    @Test fun annualSubscriptionRequiresCompletedAcknowledgedPurchase() {
+        assertEquals("com.qunsheng.tilegrid.pro_yearly",PRODUCT)
+        assertEquals(BillingClient.ProductType.SUBS,PRODUCT_TYPE)
+        val products=listOf(PRODUCT)
+        val purchased=Purchase.PurchaseState.PURCHASED
+        val ok=BillingClient.BillingResponseCode.OK
+        assertFalse(grantsPro(listOf("other"),purchased,true))
+        assertFalse(grantsPro(products,Purchase.PurchaseState.PENDING,true,ok))
+        assertFalse(grantsPro(products,purchased,false))
+        assertFalse(grantsPro(products,purchased,false,BillingClient.BillingResponseCode.ERROR))
+        assertTrue(grantsPro(products,purchased,true))
+        assertTrue(grantsPro(products,purchased,false,ok))
+    }
+
     private fun spacing(p:Plan) {
         val r=p.room; val L=r.l+r.g; val W=r.b+r.g
         val tiles=p.tiles.sortedBy { it.base.x }
@@ -127,6 +143,14 @@ class CoreTest {
         val r=Room(x=0.125,y=5/25.4)
         val b=Binder().put(r)
         assertTrue(b.valid && b.allows(false))
+        for(pattern in patterns.indices) {
+            val rooms=b.put(r.copy(pattern=pattern))
+            assertEquals(pattern<3,rooms.allows(false))
+            assertTrue(rooms.allows(true))
+        }
+        val obstacle=b.put(r.copy(holes=listOf(Hole("Tub",5.0,5.0,24.0,16.0))))
+        assertFalse(obstacle.allows(false))
+        assertTrue(obstacle.allows(true))
         store.write(b)
         assertEquals(b,store.recover())
         val copy=r.copy(id=UUID.randomUUID().toString())

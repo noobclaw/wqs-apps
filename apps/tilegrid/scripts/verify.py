@@ -12,6 +12,11 @@ ios=root/"ios/TileGrid"
 android=root/"android/app/src/main"
 res=android/"res"
 app="com.qunsheng.tilegrid"
+yearly="com.qunsheng.tilegrid.pro_yearly"
+privacy_url="https://bigpump.cc/privacy/"
+terms_url="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+apple_manage="https://apps.apple.com/account/subscriptions"
+play_manage="https://play.google.com/store/account/subscriptions"
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--merged-manifests", type=Path, nargs="+", default=[])
 args=parser.parse_args()
@@ -29,6 +34,10 @@ def table(path):
 for i,lang in enumerate(languages,1):
     folder=ios/(lang+".lproj")
     expected={row[0]:row[i] for row in rows}
+    for key in ("unlock","subscribe","per_year","renewal","terms","privacy","manage","restored","inactive","restore_error"):
+        assert expected[key].strip() and expected[key]!=key,(lang,key)
+    assert "TileGrid Pro" in expected["unlock"] and "24" in expected["renewal"],lang
+    assert "12.99" not in str(expected) and "12,99" not in str(expected),lang
     assert table(folder/"Localizable.strings")==expected,lang
     assert table(folder/"InfoPlist.strings")==dict(CFBundleDisplayName="TileGrid",NSPhotoLibraryAddUsageDescription=expected["permission"]),lang
     suffix={"en":"","zh-Hans":"-b+zh+Hans","zh-Hant":"-b+zh+Hant","pt-BR":"-pt-rBR"}.get(lang,"-"+lang)
@@ -73,23 +82,52 @@ assert "NSPhotoLibrary"+"UsageDescription" not in project
 privacy=plistlib.loads((ios/"PrivacyInfo.xcprivacy").read_bytes())
 assert not privacy["NSPrivacyTracking"] and not privacy["NSPrivacyCollectedDataTypes"]
 config=json.loads((root/"ios/TileGridTests/TileGrid.storekit").read_text())
-product,=config["products"]
-assert product["type"]=="NonConsumable" and product["productID"]==app+".pro_unlock"
-assert float(product["displayPrice"])==1299/100
+assert not config["products"] and not config["nonRenewingSubscriptions"]
+group,=config["subscriptionGroups"]
+product,=group["subscriptions"]
+assert group["name"]=="TileGrid Pro" and group["id"]==product["subscriptionGroupID"]
+assert product["type"]=="RecurringSubscription" and product["productID"]==yearly
+assert product["recurringSubscriptionPeriod"]=="P1Y" and product["displayPrice"]=="12.99"
+titles=next(row[1:] for row in rows if row[0]=="unlock")
+assert titles[0]=="TileGrid Pro Annual"
+assert sorted(loc["displayName"] for loc in product["localizations"])==sorted(titles)
+assert len({loc["locale"] for loc in product["localizations"]})==len(languages)
 gradle=(root/"android/app/build.gradle.kts").read_text()
 assert 'listOf("debug", "release")' in gradle and 'sourceSets[variant].manifest.srcFile("src/offline.xml")' in gradle
 for item in [app,"prepareRobolectricSdks","billing-ktx:7.1.1","review:2.0.2","4.14.1","8.7.3","2.0.21","2024.12.01"]:
     assert item in gradle,item
-for folder,ext,checks in [
-    (ios,"*.swift",["Transaction.updates","displayPrice","isExcludedFromBackup = true","6853163887","lineascription@gmail.com"]),
-    (android,"*.kt",["Looper.getMainLooper()","acknowledgePurchase","market://details?id="+app,"displayPrice","lineascription@gmail.com"])]:
+for folder,ext,manage,checks in [
+    (ios,"*.swift",apple_manage,["Transaction.updates","Transaction.currentEntitlements","await tx.finish()",
+        "tx.revocationDate","tx.expirationDate","AppStore.sync()","AppStore.showManageSubscriptions(in:",
+        "product.displayPrice","isExcludedFromBackup = true","6853163887"]),
+    (android,"*.kt",play_manage,["Handler(Looper.getMainLooper())","acknowledgePurchase","market://details?id="+app,
+        "BillingClient.ProductType.SUBS","subscriptionOfferDetails","pricingPhaseList","formattedPrice",
+        ".setOfferToken(offer.offerToken)","Purchase.PurchaseState.PURCHASED"])]:
     source="\n".join(p.read_text() for p in folder.rglob(ext))
-    for check in checks+[app+".pro_unlock","https://bigpump.cc/privacy/"]:
+    for check in checks+[yearly,privacy_url,terms_url,manage,"lineascription@gmail.com",'"per_year"','"manage"']:
         assert check in source,check
-    for bad in ["URL"+"Session","NS"+"URLConnection","Http"+"URLConnection","Ok"+"Http","Retro"+"fit","Sock"+"et","java."+"net.","12"+".99","fun set"+"Pro(","NSPhotoLibrary"+"UsageDescription"]:
+    for bad in ["URL"+"Session","NS"+"URLConnection","Http"+"URLConnection","Ok"+"Http","Retro"+"fit","Sock"+"et","java."+"net.","12.99","12,99","fun set"+"Pro(","NSPhotoLibrary"+"UsageDescription","ProductType."+"INAPP","oneTime"+"PurchaseOfferDetails"]:
         assert bad not in source,bad
-    assert not re.search(r'com\.(?!qunsheng\.|android\.|google\.)\w+|https?://(?!bigpump\.cc/privacy/)',source)
-print("PASS  identity, product, privacy, source isolation and manifest inputs")
+    assert not re.search(r'com\.(?!qunsheng\.|android\.|google\.)\w+',source)
+    urls=set(re.findall(r'https?://[^"\s]+',source))
+    assert urls=={privacy_url,terms_url,manage},urls
+
+# Exclude the XCTest attachment property from the sales-copy check.
+legacy=re.compile(
+    r"pro_" r"unlock|one\s+purchase|no\s+subscription|one[- ]time|non[- ]?consumable|zero\s+subscriptions|"
+    r"(?<!\.)\blife" r"time\b|[買买](?:斷|断|い切り)|[無无][訂订][閱阅]|定期購入\s*なし|평\s*생|일회성\s*구매|구독\s*없음|"
+    r"einmal(?:ig|kauf)|kein\s+abo|achat\s+unique|sans\s+abonnement|pago\s+único|sin\s+suscripción|"
+    r"compra\s+única|sem\s+assinatura|acquisto\s+unico|nessun\s+abbonamento",re.I)
+inputs=list(root.glob("*.md"))
+for folder in (root/"ios",root/"android/app/src",root/"scripts"):
+    inputs.extend(p for p in folder.rglob("*") if p.suffix in {".swift",".kt",".strings",".xml",".storekit",".txt",".py",".sh",".yml"}
+                  and not {"DerivedData","ci-out","build"}.intersection(p.parts))
+for path in inputs:
+    match=legacy.search(path.read_text())
+    assert not match,(path,match.group())
+for path in (root/"ios/TileGridUITests/TileGridUITests.swift",root/"scripts/ci_results.py"):
+    assert "layout-de-large-text" in path.read_text(),path
+print("PASS  annual subscription, store URLs, localized disclosures, source isolation and manifest inputs")
 
 icon=(root/"design/icon-option-a.png").read_bytes()
 assert icon==(ios/"Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()

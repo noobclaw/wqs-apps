@@ -4,7 +4,8 @@
 - **Primary Locale**: `en-US` (10-language full in-app parity: `en`, `zh-Hant`, `zh-Hans`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `it`; 14-language ASC ASO)
 - **Apple Account / Repo / Isolation**: `AppleID-2` (`qunsheng wang`, Team `32LC7XDUPD`) · `noobclaw/wqs-apps@app/tilegrid`
 - **Bundle ID / Application ID**: `com.qunsheng.tilegrid`
-- **IAP Product ID / Price**: `com.qunsheng.tilegrid.pro_unlock` · `$12.99` One-Time Non-Consumable (Free Download -> 1 full room interactive layout & materials calc free [demo projects exempt!] -> `$12.99` Lifetime Unlock for unlimited multi-room projects, obstacle cutouts, 45° Diagonal & True Herringbone cut-list BOM, and Contractor Scale Layout + Cut-List PDF export; zero subscriptions, zero ads)
+- On 2026-12-29 the user chose **TileGrid Pro Annual**, an auto-renewable subscription at **`$12.99/year`** in the US, with product ID `com.qunsheng.tilegrid.pro_yearly` on both stores.
+- Free access includes one custom room, Grid, both Running Bond offsets, live BOM and Share Card. Demo rooms (`isSample == true`) are exempt from the quota. Pro adds unlimited rooms, combined totals, obstacle cutouts, diagonal and herringbone layouts, offcut reuse and contractor PDF exports.
 - **Privacy Policy URL**: `https://bigpump.cc/privacy/` (100% offline, ZERO `INTERNET` permission in Android merged release manifest)
 - **Support Email**: `lineascription@gmail.com`
 
@@ -38,8 +39,11 @@ Scraped US/GB/CA/AU App Store 1–3★ reviews across `Floor Covering` (`1058020
     - Instant breakdown cards: **Tiles** (Whole / Cut / Offcut Reuse / Total + Waste %), **Boxes** (configurable tiles/box or area/box), **Thinset Mortar** (trowel size picker -> 50 lb / 20 kg bags), **Grout** (joint width + tile thickness -> exact lbs / kg).
     - Top-level **Export Contractor Scale Layout & Cut-List PDF** button (vector PDF with scaled floor plan, exact tile/grout specs, sliver summary, and full itemized cut-list table!) + Share Card button.
   - **Tab 3 — `Projects` (Multi-Room Binder + Grouped Settings)**:
-    - Multi-room project list (`Master Bath`, `Kitchen Backsplash`, `Entry Foyer`) with combined box/mortar totals, duplicate/add/delete room, plus **native grouped Settings** (also reachable directly from Tab 1 top-right gear icon!): **Language** (Row 1, instant 10-language switch), **Privacy Policy** (Row 2, `https://bigpump.cc/privacy/`), **Units** (`ft-in 1/16"` / `in-only` / `mm`), **Backup / Restore JSON**, **Rate TileGrid** (direct store review URL), and **Pro Unlock**.
-- **Paywall**: **Architectural Blueprint Split Paywall** — vector herringbone blueprint header + concise Free vs Pro 2-column matrix + bottom sticky unlock bar with live StoreKit 2 / Play Billing price (`ProgressView` while loading, retry on error, NEVER hardcoded `$12.99`), `Restore Purchases`, and `Privacy Policy`.
+    - Multi-room project list (`Master Bath`, `Kitchen Backsplash`, `Entry Foyer`) with combined box/mortar totals, duplicate/add/delete room, plus **native grouped Settings** (also reachable directly from Tab 1 top-right gear icon!): **Language** (Row 1, instant 10-language switch), **Privacy Policy** (Row 2, `https://bigpump.cc/privacy/`), **Units** (`ft-in 1/16"` / `in-only` / `mm`), **Backup / Restore JSON**, **Rate TileGrid** (direct store review URL), **TileGrid Pro Annual**, **Manage Subscription**, renewal details and **Terms of Use**.
+- **Paywall** — Show the localized annual title, renewal and cancellation terms, free and Pro comparison, and a sticky subscription button with the store’s formatted price per year. Show progress during loading and Retry when pricing is unavailable. Restore reports success, missing entitlement or failure.
+- **Disclosures** — In all ten languages, explain annual renewal, cancellation at least 24 hours before the current period ends and account management. Both Paywall and Settings link to the [Privacy Policy](https://bigpump.cc/privacy/) and [Terms of Use](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/).
+- **iOS** — Use the TileGrid Pro StoreKit group with one `P1Y` product. Grant access only for a verified matching entitlement without revocation and with absent or future expiry. Refresh at expiry, on activation, after restore and on transaction updates. Open Apple subscription management from Settings with the account page as fallback.
+- **Android** — Configure a single annual auto-renewing base plan. Query Play Billing v7 `SUBS` on resume and Paywall entry. Pair the final recurring price with its offer token. Require a purchased, acknowledged subscription or a successful acknowledgement before granting Pro. Settings opens Play subscription management.
 
 ---
 

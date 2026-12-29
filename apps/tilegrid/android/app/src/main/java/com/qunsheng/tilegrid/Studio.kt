@@ -150,8 +150,10 @@ class Studio(val activity:ComponentActivity) {
             else { alert="replace"; confirm={ save(b) } }
         }
     }
-    fun privacy() {
-        runCatching { CustomTabsIntent.Builder().build().launchUrl(activity,Uri.parse("https://bigpump.cc/privacy/")) }
+    fun privacy() = browse("https://bigpump.cc/privacy/")
+    fun terms() = browse("https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")
+    private fun browse(address:String) {
+        runCatching { CustomTabsIntent.Builder().build().launchUrl(activity,Uri.parse(address)) }
             .onFailure { alert="error" }
     }
     fun link(address:String) {

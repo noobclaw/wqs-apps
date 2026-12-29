@@ -1,16 +1,91 @@
 {
   "identifier": "0EF726A2-267E-48A1-91E0-8479F1D0EC2A",
   "nonRenewingSubscriptions": [],
-  "products": [{
-    "displayPrice": "12.99",
-    "familyShareable": false,
-    "internalID": "100032",
-    "localizations": [{"description": "Unlimited rooms, cutouts, patterns and scale PDF exports.", "displayName": "TileGrid Pro", "locale": "en_US"}],
-    "productID": "com.qunsheng.tilegrid.pro_unlock",
-    "referenceName": "TileGrid Pro",
-    "type": "NonConsumable"
-  }],
-  "settings": {"_applicationInternalID": "6853163887", "_developerTeamID": "32LC7XDUPD", "_locale": "en_US", "_storefront": "USA"},
-  "subscriptionGroups": [],
-  "version": {"major": 3, "minor": 0}
+  "products": [],
+  "settings": {
+    "_applicationInternalID": "6853163887",
+    "_developerTeamID": "32LC7XDUPD",
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "320001",
+      "name": "TileGrid Pro",
+      "localizations": [],
+      "subscriptions": [
+        {
+          "displayPrice": "12.99",
+          "familyShareable": false,
+          "internalID": "100032",
+          "localizations": [
+            {
+              "description": "Unlimited rooms, cutouts, patterns and scale PDF exports.",
+              "displayName": "TileGrid Pro Annual",
+              "locale": "en_US"
+            },
+            {
+              "description": "不限房間數，支援挖空、進階鋪法與比例 PDF 匯出。",
+              "displayName": "TileGrid Pro 年度訂閱",
+              "locale": "zh_TW"
+            },
+            {
+              "description": "不限房间数，支持开孔、高级铺法和比例 PDF 导出。",
+              "displayName": "TileGrid Pro 年度订阅",
+              "locale": "zh_CN"
+            },
+            {
+              "description": "部屋数無制限、切り欠き、追加パターン、縮尺付きPDF出力。",
+              "displayName": "TileGrid Pro 年間プラン",
+              "locale": "ja"
+            },
+            {
+              "description": "무제한 공간, 오려내기, 추가 패턴 및 축척 PDF 내보내기.",
+              "displayName": "TileGrid Pro 연간 구독",
+              "locale": "ko"
+            },
+            {
+              "description": "Unbegrenzt Räume, Aussparungen, Muster und Maßstab-PDFs.",
+              "displayName": "TileGrid Pro Jahresabo",
+              "locale": "de_DE"
+            },
+            {
+              "description": "Pièces illimitées, découpes, motifs et PDF à l’échelle.",
+              "displayName": "TileGrid Pro annuel",
+              "locale": "fr_FR"
+            },
+            {
+              "description": "Estancias ilimitadas, recortes, patrones y PDF a escala.",
+              "displayName": "TileGrid Pro anual",
+              "locale": "es_ES"
+            },
+            {
+              "description": "Ambientes ilimitados, recortes, padrões e PDF em escala.",
+              "displayName": "TileGrid Pro anual",
+              "locale": "pt_BR"
+            },
+            {
+              "description": "Stanze illimitate, ritagli, schemi e PDF in scala.",
+              "displayName": "TileGrid Pro annuale",
+              "locale": "it"
+            }
+          ],
+          "productID": "com.qunsheng.tilegrid.pro_yearly",
+          "referenceName": "TileGrid Pro Annual",
+          "type": "RecurringSubscription",
+          "subscriptionGroupID": "320001",
+          "groupNumber": 1,
+          "recurringSubscriptionPeriod": "P1Y",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "introductoryOffer": null,
+          "winBackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
 }

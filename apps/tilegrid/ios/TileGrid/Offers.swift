@@ -65,8 +65,12 @@ struct Paywall:View {
                     Button { s.panel=nil } label:{ Image(systemName:"xmark.circle.fill").font(.title).foregroundStyle(.white).padding() }.accessibilityIdentifier("close")
                 }.frame(height:216)
                 VStack(alignment:.leading,spacing:12) {
-                    Text("TileGrid Pro").font(.largeTitle.bold())
-                    Text(t("once")).foregroundStyle(.secondary)
+                    Text(t("unlock")).font(.title.bold())
+                    Text(t("renewal")).font(.footnote).foregroundStyle(.secondary)
+                    ViewThatFits(in:.horizontal) {
+                        HStack(spacing:20) { legalLinks }
+                        VStack(alignment:.leading) { legalLinks }
+                    }.font(.footnote)
                     row(t("features"),t("free"),"Pro").bold()
                     row(t("room"),"1",t("unlimited"))
                     row(t("grid")+" · "+t("half")+" · "+t("third"),"✓","✓")
@@ -80,21 +84,30 @@ struct Paywall:View {
             }
             Divider()
             VStack(spacing:10) {
-                if store.pro { Text("✓ TileGrid Pro").bold() }
-                else if store.loading { ProgressView() }
+                if store.loading { ProgressView() }
                 else if let product=store.product {
-                    Button { Task { await store.buy() } } label:{
-                        Text(t("unlock")+" · "+product.displayPrice).bold().frame(maxWidth:.infinity).padding(6)
-                    }.buttonStyle(.borderedProminent)
-                } else { Button(t("retry")) { Task { await store.load() } }.accessibilityIdentifier("retry") }
-                if store.failed { Text(t("error")).font(.caption) }
+                    let price=product.displayPrice+" "+t("per_year")
+                    if store.pro { Text("✓ "+t("unlock")+" · "+price).bold() }
+                    else {
+                        Button { Task { await store.buy() } } label:{
+                            Text(t("subscribe")+" · "+price).bold().frame(maxWidth:.infinity).padding(6)
+                        }.buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    if store.pro { Text("✓ "+t("unlock")).bold() }
+                    Button(t("retry")) { Task { await store.load() } }.accessibilityIdentifier("retry")
+                }
+                if let status=store.status { Text(t(status)).font(.caption) }
                 Button(t("restore")) { Task { await store.buy(restore:true) } }.disabled(store.loading)
-                Button(t("privacy")) { s.panel = .privacy }.font(.footnote)
             }.padding()
         }.task {
             hero=await Task.detached { Geometry.compute(Room.demos[0]) }.value
             await store.load()
         }
+    }
+    @ViewBuilder var legalLinks:some View {
+        Button(t("privacy")) { s.panel = .privacy }.frame(minHeight:44).accessibilityIdentifier("privacy")
+        Button(t("terms")) { s.panel = .terms }.frame(minHeight:44).accessibilityIdentifier("terms")
     }
     func row(_ key:String,_ free:String,_ pro:String)->some View {
         HStack {

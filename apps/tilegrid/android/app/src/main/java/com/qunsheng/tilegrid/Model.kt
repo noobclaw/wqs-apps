@@ -11,7 +11,6 @@ val units = listOf("feet","inches","metric")
 val languages = listOf("en","zh-Hant","zh-Hans","ja","ko","de","fr","es","pt-BR","it")
 val languageNames = listOf("English","繁體中文","简体中文","日本語","한국어","Deutsch","Français","Español","Português (Brasil)","Italiano")
 val joints = listOf(1,2,3,4,6,8).map { it/16.0 }
-const val PRODUCT = "com.qunsheng.tilegrid.pro_unlock"
 
 @Serializable data class P(val x:Double,val y:Double)
 @Serializable data class Hole(val name:String,val x:Double,val y:Double,val w:Double,val h:Double)

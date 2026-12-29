@@ -40,10 +40,14 @@ final class TileGridUITests:XCTestCase {
         app.tabBars.buttons["Materials"].tap(); shot("materials")
         button("pdf")
         XCTAssertTrue(app.buttons["retry"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.staticTexts["TileGrid Pro Annual"].exists)
+        XCTAssertTrue(app.buttons["privacy"].exists)
+        XCTAssertTrue(app.buttons["terms"].exists)
         shot("paywall"); button("close")
         app.tabBars.buttons["Projects"].tap(); shot("projects")
         app.tabBars.buttons["Layout"].tap()
         button("settings"); shot("settings")
+        for key in ["privacy","terms","manage"] { XCTAssertTrue(app.buttons[key].exists,key) }
         for lang in ["zh-Hant","ja","de"] {
             button("language"); button(lang)
             shot("settings-"+lang)
@@ -53,7 +57,7 @@ final class TileGridUITests:XCTestCase {
         }
         app.terminate()
         app.launchArguments+=["-large-test"]
-        app.launch(); shot("layout-de-2.0x-large")
+        app.launch(); shot("layout-de-large-text")
     }
     func testOriginAndDimensions() {
         let offset=app.staticTexts["offset"]

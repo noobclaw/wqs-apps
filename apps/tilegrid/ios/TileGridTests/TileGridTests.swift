@@ -3,6 +3,12 @@ import PDFKit
 @testable import TileGrid
 
 final class TileGridTests:XCTestCase {
+    @MainActor func testExpiredSubscriptionDoesNotGrantPro() {
+        XCTAssertEqual(Store.productID,"com.qunsheng.tilegrid.pro_yearly")
+        let now=Date()
+        XCTAssertFalse(SubscriptionTerm.isActive(revocationDate:nil,expirationDate:now.addingTimeInterval(-60),now:now))
+        Checks.subscription()
+    }
     func testLayout() { Checks.geometry() }
     func testUnitsSliversAndBOM() { Checks.quantities() }
     func testPerformanceOffMain() async { await Task.detached { Checks.performance() }.value }
@@ -42,7 +48,12 @@ final class TileGridTests:XCTestCase {
     }
     func testLanguages() {
         for lang in languages {
-            XCTAssertNotEqual(Words(lang)("settings"),"settings")
+            let words=Words(lang)
+            XCTAssertTrue(words("unlock").contains("TileGrid Pro"))
+            XCTAssertTrue(words("renewal").contains("24"))
+            for key in ["settings","subscribe","per_year","manage","privacy","terms"] {
+                XCTAssertNotEqual(words(key),key)
+            }
         }
     }
 }

@@ -49,6 +49,9 @@ class PlannerTest {
         tap("pdf")
         ui.waitUntil(15000) { !s.store.loading }
         ui.onNodeWithTag("retry").assertExists()
+        ui.onNodeWithText("TileGrid Pro Annual").assertExists()
+        ui.onNodeWithText(s.words("renewal")).assertExists()
+        for(key in listOf("privacy","terms")) ui.onNodeWithTag(key).assertHasClickAction()
         shot("paywall")
         ui.onNodeWithTag("close").performClick()
         ui.onNodeWithTag("projects").performClick(); shot("projects")
@@ -57,6 +60,7 @@ class PlannerTest {
         ui.onNodeWithTag("hide").assertIsOn().performClick().assertIsOff()
         ui.runOnIdle { s.panel="" }
         tap("settings"); shot("settings")
+        for(key in listOf("privacy","terms","manage")) ui.onNodeWithTag(key).assertHasClickAction()
         for(lang in listOf("zh-Hant","ja","de")) {
             tap("language"); tap(lang)
             ui.runOnIdle { assertEquals(lang,s.book.lang); s.panel="" }

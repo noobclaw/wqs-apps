@@ -13,7 +13,7 @@ tool=["xcrun","xcresulttool"]
 summary=json.loads(subprocess.check_output(tool+["get","test-results","summary","--path",str(result)]))
 (out/"TC-RESULT-ios.md").write_text(f"# Tile Calculator: TileGrid\n\n{summary['passedTests']} passed, {summary['failedTests']} failed\n")
 subprocess.run(tool+["export","attachments","--path",str(result),"--output-path",str(assets)],check=True)
-required="layout-light layout-dark materials projects settings paywall share dimensions layout-zh-Hant layout-ja layout-de settings-zh-Hant settings-ja settings-de layout-de-2.0x-large".split()
+required="layout-light layout-dark materials projects settings paywall share dimensions layout-zh-Hant layout-ja layout-de settings-zh-Hant settings-ja settings-de layout-de-large-text".split()
 for case in json.loads((assets/"manifest.json").read_text()):
     for item in case["attachments"]:
         name=item.get("suggestedHumanReadableName","") or item.get("name","")

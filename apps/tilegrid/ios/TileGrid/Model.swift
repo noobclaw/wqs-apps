@@ -6,7 +6,12 @@ let units = ["feet", "inches", "metric"]
 let languages = ["en","zh-Hant","zh-Hans","ja","ko","de","fr","es","pt-BR","it"]
 let languageNames = ["English","繁體中文","简体中文","日本語","한국어","Deutsch","Français","Español","Português (Brasil)","Italiano"]
 let joints = [1,2,3,4,6,8].map { Double($0)/16 }
-let productID = "com.qunsheng.tilegrid.pro_unlock"
+
+enum SubscriptionTerm {
+    static func isActive(revocationDate:Date?, expirationDate:Date?, now:Date) -> Bool {
+        revocationDate == nil && (expirationDate.map { $0 > now } ?? true)
+    }
+}
 
 struct P: Codable, Equatable {
     var x, y: Double

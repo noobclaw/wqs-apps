@@ -3,7 +3,7 @@ import StoreKit
 import os
 
 enum Panel: String, Identifiable {
-    case dimensions, settings, share, unlock, privacy, language, units, cutlist
+    case dimensions, settings, share, unlock, privacy, terms, language, units, cutlist
     var id:String { rawValue }
 }
 @MainActor final class Studio: ObservableObject {

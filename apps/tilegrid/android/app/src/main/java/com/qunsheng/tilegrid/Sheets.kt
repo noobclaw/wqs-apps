@@ -205,9 +205,14 @@ import java.util.UUID
     Paper {
         Action(t("language")+" · "+languageNames[languages.indexOf(book.lang)],Icons.Default.Language,"language") { panel="language" }
         Action(t("privacy"),Icons.Default.Lock,"privacy") { privacy() }
+        Action(t("terms"),Icons.Default.Description,"terms") { terms() }
         Action(t("units")+" · "+t(units[unit]),Icons.Default.Straighten,"units") { panel="units" }
         Action(t("rate"),Icons.Default.StarOutline,"rate") { link("market://details?id=com.qunsheng.tilegrid") }
         Action(t("unlock")+(if(store.pro) " ✓" else ""),Icons.Default.Diamond,"unlock") { panel="unlock" }
+        Action(t("manage"),Icons.Default.CreditCard,"manage") {
+            link("https://play.google.com/store/account/subscriptions")
+        }
+        Text(t("renewal"),style=MaterialTheme.typography.bodySmall)
     }
 }
 @Composable fun Studio.Projects() {
@@ -298,8 +303,12 @@ import java.util.UUID
                 IconButton({panel=""},Modifier.align(Alignment.TopEnd).testTag("close")) { Icon(Icons.Default.Cancel,t("cancel"),tint=Color.White) }
             }
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Heading("TileGrid Pro")
-                Text(t("once"))
+                Heading(t("unlock"))
+                Text(t("renewal"),style=MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth()) {
+                    TextButton({privacy()},Modifier.weight(1f).testTag("privacy")) { Text(t("privacy")) }
+                    TextButton({terms()},Modifier.weight(1f).testTag("terms")) { Text(t("terms")) }
+                }
                 @Composable fun Feature(label:String,free:String,paid:String="✓") {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text(label,Modifier.weight(2f))
@@ -316,16 +325,15 @@ import java.util.UUID
         }
         HorizontalDivider()
         Column(Modifier.padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-            val price=store.displayPrice
-            when {
-                store.pro -> Text("✓ TileGrid Pro")
-                store.loading -> CircularProgressIndicator()
-                price!=null -> Button({store.buy()},Modifier.fillMaxWidth()) { Text(t("unlock")+" · "+price) }
-                else -> Button({store.refresh()},Modifier.fillMaxWidth().testTag("retry")) { Text(t("retry")) }
+            val price=store.displayPrice?.let { it+" "+t("per_year") }
+            if(store.loading) CircularProgressIndicator()
+            else {
+                if(store.pro) Text("✓ "+t("unlock")+(price?.let { " · $it" } ?: ""))
+                if(price==null) Button({store.refresh()},Modifier.fillMaxWidth().testTag("retry")) { Text(t("retry")) }
+                else if(!store.pro) Button({store.buy()},Modifier.fillMaxWidth()) { Text(t("subscribe")+" · "+price) }
             }
-            if(store.failed) Text(t("error"))
+            store.status?.let { Text(t(it)) }
             TextButton({store.refresh(true)},enabled=!store.loading) { Text(t("restore")) }
-            TextButton({privacy()}) { Text(t("privacy")) }
         }
     }
 }

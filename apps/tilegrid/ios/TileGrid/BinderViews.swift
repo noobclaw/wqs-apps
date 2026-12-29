@@ -83,11 +83,16 @@ struct SettingsRows:View {
         Section(t("settings")) {
             row(.language,"globe",languageNames[languages.firstIndex(of:s.book.lang) ?? 0])
             row(.privacy,"lock")
+            row(.terms,"doc.text")
             row(.units,"ruler",t(units[s.unit]))
             Link(destination:URL(string:"itms-apps://itunes.apple.com/app/id6853163887?action=write-review")!) {
                 Label(t("rate"),systemImage:"star").foregroundStyle(.orange)
             }
             row(.unlock,"diamond",store.pro ? "✓" : "")
+            Button { Task { await store.manageSubscriptions() } } label:{
+                Label(t("manage"),systemImage:"creditcard")
+            }.accessibilityIdentifier("manage")
+            Text(t("renewal")).font(.footnote).foregroundStyle(.secondary)
         }
     }
     func row(_ panel:Panel,_ symbol:String,_ detail:String="")->some View {

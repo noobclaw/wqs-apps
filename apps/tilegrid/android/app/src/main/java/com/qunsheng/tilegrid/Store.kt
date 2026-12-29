@@ -7,15 +7,28 @@ import androidx.compose.runtime.*
 import com.android.billingclient.api.*
 import com.android.billingclient.api.BillingClient.BillingResponseCode.OK
 
+internal const val PRODUCT = "com.qunsheng.tilegrid.pro_yearly"
+internal const val PRODUCT_TYPE = BillingClient.ProductType.SUBS
+
+private fun purchased(products:List<String>,state:Int) =
+    PRODUCT in products && state==Purchase.PurchaseState.PURCHASED
+
+internal fun grantsPro(products:List<String>,state:Int,acknowledged:Boolean,ackResponse:Int?=null) =
+    purchased(products,state) && (acknowledged || ackResponse==OK)
+
 class Store(private val activity:Activity) {
-    var pro by mutableStateOf(activity.getSharedPreferences("purchase",0).getBoolean(PRODUCT,false))
+    var pro by mutableStateOf(false)
         private set
-    var details by mutableStateOf<ProductDetails?>(null)
-        private set
-    val displayPrice get()=details?.oneTimePurchaseOfferDetails?.formattedPrice
+    private var details by mutableStateOf<ProductDetails?>(null)
+    private val annualOffer get()=details?.subscriptionOfferDetails?.firstOrNull()?.takeIf { offer ->
+        val phase=offer.pricingPhases.pricingPhaseList.lastOrNull() ?: return@takeIf false
+        offer.offerToken.isNotBlank() && phase.billingPeriod=="P1Y" &&
+            phase.recurrenceMode==ProductDetails.RecurrenceMode.INFINITE_RECURRING
+    }
+    val displayPrice get()=annualOffer?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice?.takeIf { it.isNotBlank() }
     var loading by mutableStateOf(true)
         private set
-    var failed by mutableStateOf(false)
+    var status by mutableStateOf<String?>(null)
         private set
     private val main=Handler(Looper.getMainLooper())
     private var connecting=false
@@ -29,44 +42,50 @@ class Store(private val activity:Activity) {
     private val client=BillingClient.newBuilder(activity)
         .setListener { result,purchases -> dispatch {
             if(result.responseCode==OK) purchases?.forEach { accept(it) }
-            else if(result.responseCode!=BillingClient.BillingResponseCode.USER_CANCELED) failed=true
+            else if(result.responseCode!=BillingClient.BillingResponseCode.USER_CANCELED) status="error"
         } }
+        // Billing v7 requires this acknowledgement of pending payments even for SUBS.
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build()
 
     private fun entitlement(enabled:Boolean) {
         entitlementVersion++
         pro=enabled
-        activity.getSharedPreferences("purchase",0).edit().putBoolean(PRODUCT,enabled).apply()
     }
     private fun accept(p:Purchase) {
-        if(PRODUCT !in p.products || p.purchaseState!=Purchase.PurchaseState.PURCHASED) return
-        if(p.isAcknowledged) { entitlement(true); return }
+        if(!purchased(p.products,p.purchaseState)) return
+        if(grantsPro(p.products,p.purchaseState,p.isAcknowledged)) { entitlement(true); return }
         if(!acknowledging.add(p.purchaseToken)) return
+        entitlement(false)
         loading=true
         val params=AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build()
         client.acknowledgePurchase(params) { result -> dispatch {
             acknowledging.remove(p.purchaseToken)
-            if(result.responseCode==OK) entitlement(true) else failed=true
+            if(grantsPro(p.products,p.purchaseState,p.isAcknowledged,result.responseCode)) entitlement(true)
+            else status="error"
             finishIfIdle()
         } }
     }
     private fun finishIfIdle() {
         if(connecting || pendingQueries>0 || acknowledging.isNotEmpty()) return
-        if(pendingRestore && !pro) failed=true
+        if(pendingRestore) status=when {
+            status!=null -> "restore_error"
+            pro -> "restored"
+            else -> "inactive"
+        }
         pendingRestore=false
         loading=false
     }
     private fun connectionFailed() {
         connecting=false
         details=null
-        if(pendingRestore) failed=true
+        if(pendingRestore) status="error"
         finishIfIdle()
     }
     fun refresh(restore:Boolean=false) {
         if(closed) return
         pendingRestore=pendingRestore || restore
         if(connecting || pendingQueries>0) return
-        loading=true; failed=false
+        loading=true; status=null
         if(client.isReady) return query()
         connecting=true
         val id=++connectionVersion
@@ -88,8 +107,7 @@ class Store(private val activity:Activity) {
     }
     private fun query() {
         pendingQueries=2
-        val type=BillingClient.ProductType.INAPP
-        val product=QueryProductDetailsParams.Product.newBuilder().setProductId(PRODUCT).setProductType(type).build()
+        val product=QueryProductDetailsParams.Product.newBuilder().setProductId(PRODUCT).setProductType(PRODUCT_TYPE).build()
         val params=QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()
         client.queryProductDetailsAsync(params) { result,items -> dispatch {
             details=if(result.responseCode==OK && client.isReady) items.firstOrNull { it.productId==PRODUCT } else null
@@ -97,13 +115,13 @@ class Store(private val activity:Activity) {
             finishIfIdle()
         } }
         val beforeQuery=entitlementVersion
-        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(type).build()) { result,purchases ->
+        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(PRODUCT_TYPE).build()) { result,purchases ->
             dispatch {
                 // A purchase update or acknowledgement can arrive before this older snapshot.
                 if(beforeQuery==entitlementVersion && result.responseCode==OK) {
-                    val found=purchases.firstOrNull { PRODUCT in it.products && it.purchaseState==Purchase.PurchaseState.PURCHASED }
+                    val found=purchases.firstOrNull { purchased(it.products,it.purchaseState) }
                     if(found!=null) accept(found) else if(acknowledging.isEmpty()) entitlement(false)
-                } else if(beforeQuery==entitlementVersion && pendingRestore) failed=true
+                } else if(beforeQuery==entitlementVersion && pendingRestore) status="error"
                 pendingQueries--
                 finishIfIdle()
             }
@@ -111,10 +129,12 @@ class Store(private val activity:Activity) {
     }
     fun buy() {
         if(!client.isReady) return refresh()
-        val p=details ?: return refresh()
-        val item=BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(p).build()
-        val params=BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(item)).build()
-        failed=client.launchBillingFlow(activity,params).responseCode!=OK
+        val item=details ?: return refresh()
+        val offer=annualOffer ?: return refresh()
+        val product=BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(item).setOfferToken(offer.offerToken).build()
+        val params=BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(product)).build()
+        status=if(client.launchBillingFlow(activity,params).responseCode==OK) null else "error"
     }
     fun close() { closed=true; main.removeCallbacksAndMessages(null); client.endConnection() }
 }
