@@ -41,8 +41,8 @@
     <string name="zip">Library ZIP backup</string>
     <string name="restore_zip">Restore from ZIP</string>
     <string name="rate">Rate TrackFolio</string>
-    <string name="unlock">Unlock TrackFolio Pro</string>
-    <string name="owned">Pro unlocked</string>
+    <string name="unlock">Subscribe</string>
+    <string name="owned">Pro subscription active</string>
     <string name="hide">Hide waypoints &amp; coordinates</string>
     <string name="photos">Save to Photos</string>
     <string name="denied">Allow photo saving in Settings.</string>
@@ -50,14 +50,14 @@
     <string name="share">Share</string>
     <string name="made">Made with TrackFolio</string>
     <string name="tagline">All your routes, fully offline.</string>
-    <string name="purchase">One purchase. No subscription.</string>
-    <string name="unlimited">Unlimited library</string>
+    <string name="purchase">Unlimited edited GPX and KML exports.</string>
+    <string name="unlimited">Unlimited exports</string>
     <string name="analytics">Full analytics</string>
-    <string name="editor">Pro track editor</string>
+    <string name="editor">Track editor</string>
     <string name="local">Your files stay on this device.</string>
-    <string name="offer">View and scrub for free. Unlock unlimited GPX and KML exports.</string>
+    <string name="offer">View and scrub unlimited tracks for free. Your first 2 edited exports are free. Sample tracks never count toward this limit.</string>
     <string name="restore">Restore purchases</string>
-    <string name="none_found">No purchase found</string>
+    <string name="none_found">No active subscription found</string>
     <string name="retry">Retry</string>
     <string name="unavailable">Store unavailable</string>
     <string name="pending">Purchase pending</string>
@@ -66,5 +66,10 @@
     <string name="feedback">Send feedback</string>
     <string name="free_count">Free exports left</string>
     <string name="sample">Sample</string>
+    <string name="annual_title">TrackFolio Pro Annual</string>
+    <string name="per_year">/ year</string>
+    <string name="manage_subscription">Manage Subscription</string>
+    <string name="terms">Terms of Use</string>
+    <string name="renewal">Auto-renews annually unless canceled at least 24 hours before the end of the current period. Manage or cancel anytime in Account Settings.</string>
     <string name="app_name">TrackFolio</string>
 </resources>

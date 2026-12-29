@@ -8,16 +8,27 @@ import androidx.compose.runtime.*
 import com.android.billingclient.api.*
 import com.android.billingclient.api.BillingClient.BillingResponseCode.*
 
-const val PRODUCT_ID = "com.qunsheng.trackfolio.pro_unlock"
+const val PRODUCT_ID = "com.qunsheng.trackfolio.pro_yearly"
+
+// The same Play offer supplies both the recurring price and the checkout token.
+internal fun ProductDetails.annualOffer(): ProductDetails.SubscriptionOfferDetails? {
+    if (productId != PRODUCT_ID || productType != BillingClient.ProductType.SUBS) return null
+    val offer = subscriptionOfferDetails?.firstOrNull() ?: return null
+    val phase = offer.pricingPhases.pricingPhaseList.lastOrNull() ?: return null
+    return offer.takeIf {
+        it.offerToken.isNotBlank() && phase.formattedPrice.isNotBlank() &&
+            phase.billingPeriod == "P1Y" && phase.recurrenceMode == ProductDetails.RecurrenceMode.INFINITE_RECURRING
+    }
+}
 
 class BillingManager(context: Context, private val notice: (Int) -> Unit) :
     BillingClientStateListener, PurchasesUpdatedListener {
     private val main = Handler(Looper.getMainLooper())
-    private val prefs = context.getSharedPreferences("play", Context.MODE_PRIVATE)
-    var pro by mutableStateOf(prefs.getBoolean("acknowledged", false) && prefs.getBoolean("pro", false))
+    // Only Play inventory or a confirmed purchase can grant access for this session.
+    var pro by mutableStateOf(false)
         private set
     private var product by mutableStateOf<ProductDetails?>(null)
-    val displayPrice get() = product?.oneTimePurchaseOfferDetails?.formattedPrice
+    val displayPrice get() = product?.annualOffer()?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
     var loading by mutableStateOf(false)
         private set
     var restoring by mutableStateOf(false)
@@ -32,6 +43,7 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) :
     private val confirmed = mutableSetOf<String>()
     private var announce = false
     private val client = BillingClient.newBuilder(context.applicationContext)
+        // Billing v7 requires this flag even for subscription-only clients.
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .setListener(this).build()
 
@@ -76,7 +88,7 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) :
         }
         val request = ++generation
         val query = QueryProductDetailsParams.Product.newBuilder()
-            .setProductId(PRODUCT_ID).setProductType(BillingClient.ProductType.INAPP).build()
+            .setProductId(PRODUCT_ID).setProductType(BillingClient.ProductType.SUBS).build()
         client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder()
             .setProductList(listOf(query)).build()) { result, products ->
             post {
@@ -86,7 +98,7 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) :
             }
         }
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
+            .setProductType(BillingClient.ProductType.SUBS).build()) { result, purchases ->
             post {
                 if (request != generation) return@post
                 if (result.responseCode == OK) process(purchases, true)
@@ -101,7 +113,6 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) :
 
     private fun applyProEntitlement(value: Boolean) {
         pro = value
-        prefs.edit().putBoolean("pro", value).putBoolean("acknowledged", value).apply()
     }
 
     internal var acknowledge: (String, (Int) -> Unit) -> Unit = { token, done ->
@@ -163,15 +174,17 @@ class BillingManager(context: Context, private val notice: (Int) -> Unit) :
     }
 
     fun unlock(activity: Activity) {
-        val details = product
-        if (!client.isReady || details == null || displayPrice == null) {
+        val item = product
+        val offer = item?.annualOffer()
+        if (!client.isReady || item == null || offer == null) {
             refresh()
             notice(R.string.unavailable)
             return
         }
-        val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(details).build()
+        val params = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(item).setOfferToken(offer.offerToken).build()
         val result = client.launchBillingFlow(activity, BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(item)).build())
+            .setProductDetailsParamsList(listOf(params)).build())
         if (result.responseCode == ITEM_ALREADY_OWNED) refresh(true)
         else if (result.responseCode != OK) notice(R.string.unavailable)
     }

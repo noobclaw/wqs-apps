@@ -16,7 +16,9 @@ main = root/'android/app/src/main'
 res = main/'res'
 workflows = root.parents[1]/'.github/workflows'
 app = 'com.qunsheng.trackfolio'
-sku = app+'.pro_unlock'
+sku = 'com.qunsheng.trackfolio.pro_yearly'
+eula = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/'
+policy = 'https://bigpump.cc/privacy/'
 langs = 'en zh-Hant zh-Hans ja ko de fr es pt-BR it'.split()
 android = '{http://schemas.android.com/apk/res/android}'
 if not __debug__:
@@ -48,10 +50,15 @@ for locale in langs:
         keys=set(values)
     assert len(keys)>=60 and keys==values.keys(), (locale, keys ^ values.keys())
     assert all(v.strip() and not re.search(r'TODO|FIXME|PLACEHOLDER',v,re.I) for v in values.values())
+    assert values['annual_title'].startswith('TrackFolio Pro ') and values['per_year'].startswith('/ ')
+    assert '24' in values['renewal'] and '2' in values['offer']
+    assert all(values[k] for k in ('privacy','terms','manage_subscription','restore','retry'))
+    assert not any(re.search(r'12[.,]99',v) for v in values.values()), locale
     assert values not in tables
     tables.append(values)
     print(locale, len(values), 'matching values + InfoPlist')
-assert len(set(t['photo_usage'] for t in tables))==10
+for key in ('photo_usage','renewal','manage_subscription','terms'):
+    assert len({t[key] for t in tables})==len(langs),key
 
 def read_files(paths):
     return '\n'.join(p.read_text() for p in paths)
@@ -61,16 +68,25 @@ kotlin = read_files(main.rglob('*.kt'))
 assert not set(re.findall(r'R\.string\.(\w+)',kotlin))-keys
 assert not set(re.findall(r'\bs\.l\("(\w+)"\)',swift))-keys
 for text in (swift,kotlin):
-    for item in [sku,'https://bigpump.cc/privacy/','lineascription@gmail.com']:
+    for item in [sku,policy,eula,'lineascription@gmail.com']:
         assert item in text,item
     assert not re.search(r'\b12[.,]99\b|[$€£]\s*\d{2,}',text)
     assert not re.search(r'URL(?:Session|Connection)|Ok(?:Http)|Retro(?:fit)|Sock(?:et)|java\.net\.',text,re.I)
     for item in ['RouteReader','isSample','library.json.bak','atomicWrite','rpt','AltitudeMeters','coordinates']:
         assert item in text,item
-for path in [*root.joinpath('ios').rglob('*'),*root.joinpath('android').rglob('*'),*workflows.glob('trackfolio-*.yml')]:
+# Keep historic design mockups out of the shipping copy and documentation checks.
+obsolete = re.compile(
+    r'pro[_]unlock|one[- ]time|no\s+subscription|one\s+purchase|(?<!\.)life[t]ime|yours\s+forever|non[- ]?consumable'
+    r'|一次[买買购購]|无[需须]订阅|無[需須]訂閱|買い[切]|定期購入[な]し|평[생]|한\s+번\s+결제|구독\s+없음'
+    r'|einmal(?:ig| kaufen)|kein\s+abo|achat\s+unique|sans\s+abonnement|(?:pago|compra)\s+únic[oa]'
+    r'|sin\s+suscripción|sem\s+assinatura|acquisto\s+unico|senza\s+abbonamento',re.I)
+sources = [p for folder in ('ios','android','scripts') for p in (root/folder).rglob('*')]
+for path in [*sources,*root.glob('*.md'),*workflows.glob('trackfolio-*.yml')]:
     if not path.is_file() or any(part in ('build','DerivedData','.gradle','ci-out') for part in path.parts): continue
-    if path.suffix not in {'.kt','.kts','.swift','.xml','.plist','.storekit','.strings','.yml','.toml','.py'}: continue
+    if path.suffix not in {'.kt','.kts','.swift','.xml','.plist','.storekit','.strings','.yml','.toml','.py','.sh','.md'}: continue
     text=path.read_text()
+    assert not obsolete.search(text),path
+    if path.suffix=='.md' or root/'scripts' in path.parents: continue
     assert not re.search(r'com\.(?:laura|noobclaw)|256btc\.com|github\.com|com\.qunsheng\.(?!trackfolio\b)',text,re.I),path
     if path.suffix=='.xml': ET.parse(path)
 
@@ -83,10 +99,35 @@ assert p['UISupportedInterfaceOrientations']==['UIInterfaceOrientationPortrait']
 assert p['NSPhotoLibraryAddUsageDescription'] and not any(k.startswith('NS'+'Location') or k=='NSPhotoLibrary'+'UsageDescription' for k in p)
 privacy=plistlib.loads((ios/'PrivacyInfo.xcprivacy').read_bytes())
 assert privacy['NSPrivacyTracking'] is False and not privacy['NSPrivacyCollectedDataTypes']
-products=json.loads((root/'ios/TrackFolioTests/TrackFolio.storekit').read_text())['products']
-assert [(i['productID'],i['type'],i['displayPrice']) for i in products]==[(sku,'NonConsumable',format(1299/100,'.2f'))]
-for item in ['Transaction.updates','Transaction.currentEntitlements','await transaction.finish()','displayPrice','startAccessingSecurityScopedResource','isExcludedFromBackup = true','itms-apps://itunes.apple.com/app/id6853163537?action=write-review']:
+for doc in ('PLAN.md','TEST-CASES.md','ACCEPTANCE.md'):
+    body = (root/doc).read_text()
+    assert all(item in body for item in (sku,'2026-12-29','$12.99/year',policy,eula)),doc
+
+config=json.loads((root/'ios/TrackFolioTests/TrackFolio.storekit').read_text())
+assert not config['products'] and not config['nonRenewingSubscriptions']
+group, = config['subscriptionGroups']
+assert group['name']=='TrackFolio Pro' and group['id']
+product, = group['subscriptions']
+assert product['subscriptionGroupID']==group['id'] and product['productID']==sku
+assert product['type']=='RecurringSubscription' and product['recurringSubscriptionPeriod']=='P1Y'
+assert product['displayPrice']=='12.99'
+assert len({loc['locale'] for loc in product['localizations']})==len(langs)
+assert {loc['displayName'] for loc in product['localizations']}=={t['annual_title'] for t in tables}
+for item in ['Transaction.updates','Transaction.currentEntitlements','await tx.finish()','product.displayPrice',
+             'tx.revocationDate','tx.expirationDate','AppStore.sync()','AppStore.showManageSubscriptions(in: scene)',
+             'https://apps.apple.com/account/subscriptions','startAccessingSecurityScopedResource',
+             'isExcludedFromBackup = true','itms-apps://itunes.apple.com/app/id6853163537?action=write-review']:
     assert item in swift,item
+for src,settings,paywall,fmt in (
+    (swift,'private var settings: some View','struct Paywall: View','s.l("{}")'),
+    (kotlin,'private fun Settings(','private fun Paywall(','R.string.{}'),
+):
+    before,after = src.split(paywall,1)
+    settings_body = before.split(settings,1)[1]
+    assert fmt.format('manage_subscription') in settings_body
+    for key in ('annual_title','per_year','renewal','privacy','terms'):
+        assert fmt.format(key) in settings_body and fmt.format(key) in after, key
+    assert 'displayPrice' in after and fmt.format('restore') in after and fmt.format('retry') in after
 
 manifest=ET.parse(main/'AndroidManifest.xml').getroot()
 assert [tag.get(android+'name') for tag in manifest if tag.tag.startswith('uses-permission')]==['com.android.vending.BILLING']
@@ -100,6 +141,15 @@ gradle=(root/'android/app/build.gradle.kts').read_text()
 for item in [f'applicationId = "{app}"','src/offline/merge.xml','prepareRobolectricSdks','targetSdk = 35','minSdk = 26']:
     assert item in gradle,item
 for item in ['Handler(Looper.getMainLooper())','acknowledgePurchase','purchase.isAcknowledged','applyProEntitlement','Lifecycle.Event.ON_RESUME','ReviewManagerFactory','market://details?id='+app,'openInputStream']:
+    assert item in kotlin,item
+billing = next(main.rglob('BillingManager.kt')).read_text()
+assert billing.count('.setProductType(BillingClient.ProductType.SUBS)')==2
+assert not re.search(r'ProductType[.]INAPP|oneTimePurchaseOfferDetails',kotlin)
+assert re.search(r'^billing = "7[.]', (root/'android/gradle/libs.versions.toml').read_text(), re.M)
+for item in ['.setProductId(PRODUCT_ID)','subscriptionOfferDetails?.firstOrNull()',
+             'pricingPhaseList?.lastOrNull()?.formattedPrice','.setProductDetails(item).setOfferToken(offer.offerToken)',
+             'Purchase.PurchaseState.PURCHASED','https://play.google.com/store/account/subscriptions',
+             'LaunchedEffect(store) { store.refresh() }']:
     assert item in kotlin,item
 assert 'fun setPro(' not in kotlin
 assert '@RequiresApi' not in read_files((main.parent/'androidTest').rglob('*.kt'))

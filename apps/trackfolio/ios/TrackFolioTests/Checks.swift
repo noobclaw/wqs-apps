@@ -124,6 +124,20 @@ enum Checks {
             try expect(try RouteReader.parse(Data(xml.utf8)).points == expected)
         }
     }
+    static func subscription() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let past = now.addingTimeInterval(-1)
+        let future = now.addingTimeInterval(1)
+        func grants(_ expiry: Date?, revoked: Date? = nil, id: String = Store.productID) -> Bool {
+            Store.grantsPro(productID: id, revocationDate: revoked, expirationDate: expiry, now: now)
+        }
+        try expect(!grants(past))
+        try expect(!grants(now))
+        try expect(grants(future))
+        try expect(grants(nil))
+        try expect(!grants(future, revoked: past))
+        try expect(!grants(future, id: "other"))
+    }
     static func quota() throws {
         var q = Limits(used: 0, installed: 1, active: 300, reviewed: 0)
         for _ in 0..<10 { try expect(!q.complete(success: true, sample: true, pro: false, now: 300000)) }

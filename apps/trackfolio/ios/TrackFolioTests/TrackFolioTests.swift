@@ -37,6 +37,7 @@ final class TrackFolioTests: XCTestCase {
         XCTAssertNotEqual(data[0], data[1])
         XCTAssertEqual(UIImage(data: data[0])?.size, CGSize(width: 1080, height: 1350))
     }
+    func testExpiredSubscriptionDoesNotGrantPro() throws { try Checks.subscription() }
     @MainActor func testIAP01() async throws {
         let session = try SKTestSession(configurationFileNamed: "TrackFolio")
         session.resetToDefaultState()
@@ -45,7 +46,11 @@ final class TrackFolioTests: XCTestCase {
         defer { session.clearTransactions(); session.resetToDefaultState() }
         let store = Store()
         await store.load()
-        XCTAssertEqual(store.product?.id, Store.sku)
+        XCTAssertEqual(Store.productID, "com.qunsheng.trackfolio.pro_yearly")
+        XCTAssertEqual(store.product?.id, Store.productID)
+        XCTAssertEqual(store.product?.type, .autoRenewable)
+        XCTAssertEqual(store.product?.subscription?.subscriptionPeriod.unit, .year)
+        XCTAssertEqual(store.product?.subscription?.subscriptionPeriod.value, 1)
         XCTAssertFalse(store.product?.displayPrice.isEmpty ?? true)
         session.askToBuyEnabled = true
         await store.transact(restore: false)
@@ -64,6 +69,7 @@ final class TrackFolioTests: XCTestCase {
     @MainActor func testL10N01AndISO01() {
         XCTAssertEqual(Bundle.main.bundleIdentifier, "com.qunsheng.trackfolio")
         XCTAssertEqual(policy.absoluteString, "https://bigpump.cc/privacy/")
+        XCTAssertEqual(terms.absoluteString, "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")
         for lang in languages {
             XCTAssertNotNil(
                 Bundle.main.path(

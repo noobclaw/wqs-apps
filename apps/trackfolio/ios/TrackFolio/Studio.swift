@@ -1,8 +1,8 @@
 import SwiftUI
-import StoreKit
 import UniformTypeIdentifiers
 
 let policy = URL(string: "https://bigpump.cc/privacy/")!
+let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 let languages = ["en", "zh-Hant", "zh-Hans", "ja", "ko", "de", "fr", "es", "pt-BR", "it"]
 let languageNames = [
     "English", "繁體中文", "简体中文", "日本語", "한국어", "Deutsch", "Français", "Español", "Português (Brasil)", "Italiano",
@@ -218,64 +218,5 @@ final class Studio: ObservableObject {
         review = limits.complete(success: true, sample: t.isSample, pro: pro, now: time)
         prefs.set(limits.used, forKey: "used"); prefs.set(limits.reviewed, forKey: "reviewed")
         if !review { message = "saved" }
-    }
-}
-
-@MainActor
-final class Store: ObservableObject {
-    static let sku = "com.qunsheng.trackfolio.pro_unlock"
-    @Published var product: Product?
-    @Published var loading = true
-    @Published var pro = false
-    @Published var processing = false
-    @Published var status = ""
-    private var listener: Task<Void, Never>?
-    init() {
-        listener = Task { [weak self] in
-            for await update in Transaction.updates {
-                if case .verified(let transaction) = update, transaction.productID == Store.sku {
-                    await transaction.finish()
-                    await self?.refresh()
-                }
-            }
-        }
-        Task {
-            await refresh(); await load()
-        }
-    }
-    deinit { listener?.cancel() }
-    func refresh() async {
-        var owned = false
-        for await item in Transaction.currentEntitlements {
-            if case .verified(let t) = item, t.productID == Self.sku, t.revocationDate == nil { owned = true }
-        }
-        pro = owned
-    }
-    func load() async {
-        loading = true
-        defer { loading = false }
-        #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-noPrice") { product = nil; return }
-        #endif
-        product = try? await Product.products(for: [Self.sku]).first
-    }
-    func transact(restore: Bool) async {
-        guard !processing else { return }
-        processing = true; status = ""
-        defer { processing = false }
-        do {
-            if restore {
-                try await AppStore.sync()
-            } else if let product {
-                switch try await product.purchase() {
-                case .success(.verified(let t)) where t.productID == Self.sku: await t.finish()
-                case .userCancelled: return
-                case .pending: status = "pending"; return
-                default: throw Failure.invalid
-                }
-            }
-            await refresh()
-            status = pro ? "owned" : "none_found"
-        } catch { status = "unavailable" }
     }
 }

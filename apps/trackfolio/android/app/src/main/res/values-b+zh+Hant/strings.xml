@@ -41,8 +41,8 @@
     <string name="zip">軌跡庫 ZIP 備份</string>
     <string name="restore_zip">從 ZIP 還原</string>
     <string name="rate">為 TrackFolio 評分</string>
-    <string name="unlock">解鎖 TrackFolio Pro</string>
-    <string name="owned">已解鎖 Pro</string>
+    <string name="unlock">訂閱</string>
+    <string name="owned">Pro 訂閱有效</string>
     <string name="hide">隱藏航點與座標</string>
     <string name="photos">儲存到照片</string>
     <string name="denied">請在「設定」中允許儲存照片。</string>
@@ -50,14 +50,14 @@
     <string name="share">分享</string>
     <string name="made">使用 TrackFolio 製作</string>
     <string name="tagline">所有路線，完全離線。</string>
-    <string name="purchase">一次購買，無須訂閱。</string>
-    <string name="unlimited">無限軌跡庫</string>
+    <string name="purchase">無限次匯出編輯後的 GPX 和 KML 檔案。</string>
+    <string name="unlimited">無限次匯出</string>
     <string name="analytics">完整分析</string>
-    <string name="editor">專業軌跡編輯器</string>
+    <string name="editor">軌跡編輯器</string>
     <string name="local">檔案只留在此裝置。</string>
-    <string name="offer">免費檢視及滑動剖面。解鎖無限次 GPX 和 KML 匯出。</string>
+    <string name="offer">免費檢視任意數量的軌跡並滑動瀏覽剖面圖。前 2 次匯出編輯後的軌跡免費，範例軌跡不計次。</string>
     <string name="restore">回復購買項目</string>
-    <string name="none_found">找不到購買紀錄</string>
+    <string name="none_found">找不到有效的訂閱</string>
     <string name="retry">重試</string>
     <string name="unavailable">商店暫時無法使用</string>
     <string name="pending">等待確認購買</string>
@@ -66,5 +66,10 @@
     <string name="feedback">傳送意見</string>
     <string name="free_count">剩餘免費匯出次數</string>
     <string name="sample">範例</string>
+    <string name="annual_title">TrackFolio Pro 年度訂閱</string>
+    <string name="per_year">/ 年</string>
+    <string name="manage_subscription">管理訂閱</string>
+    <string name="terms">使用條款</string>
+    <string name="renewal">除非在當期結束至少 24 小時前取消，否則訂閱每年會自動續訂。你可以隨時在帳號設定中管理或取消訂閱。</string>
     <string name="app_name">TrackFolio</string>
 </resources>

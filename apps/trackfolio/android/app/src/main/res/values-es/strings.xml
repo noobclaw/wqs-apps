@@ -41,8 +41,8 @@
     <string name="zip">Copia ZIP de la biblioteca</string>
     <string name="restore_zip">Restaurar desde ZIP</string>
     <string name="rate">Valorar TrackFolio</string>
-    <string name="unlock">Desbloquear TrackFolio Pro</string>
-    <string name="owned">Pro activado</string>
+    <string name="unlock">Suscribirse</string>
+    <string name="owned">Suscripción Pro activa</string>
     <string name="hide">Ocultar puntos y coordenadas</string>
     <string name="photos">Guardar en Fotos</string>
     <string name="denied">Permite guardar fotos en Ajustes.</string>
@@ -50,14 +50,14 @@
     <string name="share">Compartir</string>
     <string name="made">Creado con TrackFolio</string>
     <string name="tagline">Todas tus rutas sin conexión.</string>
-    <string name="purchase">Compra única, sin suscripción.</string>
-    <string name="unlimited">Biblioteca ilimitada</string>
+    <string name="purchase">Exporta rutas editadas en GPX y KML sin límites.</string>
+    <string name="unlimited">Exportaciones ilimitadas</string>
     <string name="analytics">Análisis completo</string>
-    <string name="editor">Editor Pro</string>
+    <string name="editor">Editor de rutas</string>
     <string name="local">Tus archivos se quedan en este dispositivo.</string>
-    <string name="offer">Consulta y explora el perfil gratis. Exporta GPX y KML sin límites.</string>
+    <string name="offer">Consulta todas tus rutas y explora sus perfiles gratis. Las 2 primeras exportaciones de rutas editadas son gratuitas. Las rutas de ejemplo no cuentan.</string>
     <string name="restore">Restaurar compras</string>
-    <string name="none_found">No se encontraron compras</string>
+    <string name="none_found">No se encontró ninguna suscripción activa</string>
     <string name="retry">Reintentar</string>
     <string name="unavailable">Tienda no disponible</string>
     <string name="pending">Compra pendiente</string>
@@ -66,5 +66,10 @@
     <string name="feedback">Enviar comentarios</string>
     <string name="free_count">Exportaciones gratis restantes</string>
     <string name="sample">Ejemplo</string>
+    <string name="annual_title">TrackFolio Pro anual</string>
+    <string name="per_year">/ año</string>
+    <string name="manage_subscription">Gestionar suscripción</string>
+    <string name="terms">Términos de uso</string>
+    <string name="renewal">La suscripción se renueva automáticamente cada año, salvo que la canceles al menos 24 horas antes de que termine el período actual. Puedes gestionarla o cancelarla en cualquier momento en los ajustes de tu cuenta.</string>
     <string name="app_name">TrackFolio</string>
 </resources>

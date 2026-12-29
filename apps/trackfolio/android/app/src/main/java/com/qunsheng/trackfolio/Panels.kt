@@ -29,8 +29,10 @@ import java.io.File
 import kotlinx.coroutines.*
 
 private const val policy="https://bigpump.cc/privacy/"
-private fun privacy(s: Studio,activity: MainActivity) {
-    runCatching { CustomTabsIntent.Builder().build().launchUrl(activity,Uri.parse(policy)) }
+private const val terms="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+private const val subscriptions="https://play.google.com/store/account/subscriptions"
+private fun openLegal(s: Studio,activity: MainActivity,url: String) {
+    runCatching { CustomTabsIntent.Builder().build().launchUrl(activity,Uri.parse(url)) }
         .onFailure { s.message=R.string.unavailable }
 }
 @Composable
@@ -144,7 +146,9 @@ private fun Settings(s: Studio,activity: MainActivity) {
             }
         }
         HorizontalDivider()
-        Setting(Icons.Outlined.Lock,R.string.privacy,"privacy") { privacy(s,activity) }
+        Setting(Icons.Outlined.Lock,R.string.privacy,"privacy") { openLegal(s,activity,policy) }
+        HorizontalDivider()
+        Setting(Icons.Outlined.Description,R.string.terms,"terms") { openLegal(s,activity,terms) }
         HorizontalDivider()
         val label=if (s.imperial) tr(R.string.imperial)+" mi/ft" else tr(R.string.metric)+" km/m"
         Setting(Icons.Outlined.Straighten,R.string.units,"units",label) { s.configure(miles=!s.imperial) }
@@ -164,8 +168,19 @@ private fun Settings(s: Studio,activity: MainActivity) {
         }
     }
     Grouped {
-        Setting(Icons.Outlined.Landscape,if (s.store.pro) R.string.owned else R.string.unlock,"unlock",
-            if (s.store.pro) "" else s.store.displayPrice.orEmpty()) { s.page=Page.Pro }
+        val price=s.store.displayPrice
+        val detail=when {
+            s.store.pro -> tr(R.string.owned)
+            price!=null -> price+" "+tr(R.string.per_year)
+            else -> ""
+        }
+        Setting(Icons.Outlined.Landscape,R.string.annual_title,"unlock",detail) { s.page=Page.Pro }
+        HorizontalDivider()
+        Setting(Icons.Outlined.DateRange,R.string.manage_subscription,"manageSubscription") {
+            runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(subscriptions))) }
+                .onFailure { s.message=R.string.unavailable }
+        }
+        Text(tr(R.string.renewal),Modifier.padding(13.dp),style=MaterialTheme.typography.bodySmall)
     }
     if (s.stats==null) return
     Text(tr(R.string.card),fontSize=19.sp,fontWeight=FontWeight.Bold)
@@ -250,13 +265,16 @@ private fun Share(s: Studio,activity: MainActivity) {
 private fun Paywall(s: Studio,activity: MainActivity) {
     val store=s.store
     LaunchedEffect(store) { store.refresh() }
-    Column(Modifier.fillMaxHeight(.96f)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    // With enlarged text, scroll the entire page so the checkout cannot crowd out the title.
+    val largeText=LocalDensity.current.fontScale>1.2f
+    val scroll=Modifier.verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxHeight(.96f).then(if (largeText) scroll else Modifier)) {
+        Column(if (largeText) Modifier else Modifier.weight(1f).then(scroll)) {
             Box(Modifier.fillMaxWidth()) {
                 Image(painterResource(R.drawable.summit),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
-                Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Transparent,Color(0xff06241d)))).padding(20.dp)) {
-                    Spacer(Modifier.height(212.dp))
-                    Text("TrackFolio Pro",fontSize=37.sp,lineHeight=40.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Serif,color=Color.White)
+                Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.5f),Color(0xff06241d)))).padding(20.dp)) {
+                    Spacer(Modifier.height(112.dp))
+                    Text(tr(R.string.annual_title),Modifier.testTag("annualTitle"),fontSize=32.sp,lineHeight=36.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Serif,color=Color.White)
                     Text(tr(R.string.tagline),color=Color.White,fontWeight=FontWeight.SemiBold)
                     Text(tr(R.string.purchase),color=Color.White,fontSize=14.sp)
                 }
@@ -282,23 +300,30 @@ private fun Paywall(s: Studio,activity: MainActivity) {
             }
         }
         Surface(shadowElevation=8.dp) {
-            Column(Modifier.fillMaxWidth().padding(12.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().padding(12.dp),
+                horizontalAlignment=Alignment.CenterHorizontally) {
+                Text(tr(R.string.renewal),Modifier.testTag("renewal").padding(bottom=8.dp),style=MaterialTheme.typography.bodySmall)
                 val price=store.displayPrice
                 when {
                     store.loading || store.restoring -> CircularProgressIndicator()
                     store.pro -> Text(tr(R.string.owned))
                     price!=null -> Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(price,Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=23.sp)
+                        Text(price+" "+tr(R.string.per_year),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=21.sp)
                         Button(onClick={ store.unlock(activity) },modifier=Modifier.weight(1.3f)) { Text(tr(R.string.unlock)) }
                     }
                     else -> Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(tr(R.string.unavailable))
+                        Text(tr(R.string.unavailable),Modifier.weight(1f))
                         TextButton(onClick={ store.refresh() },modifier=Modifier.testTag("retry")) { Text(tr(R.string.retry)) }
                     }
                 }
+                TextButton(onClick={ store.refresh(true) },enabled=!store.restoring) { Text(tr(R.string.restore)) }
                 Row {
-                    TextButton(onClick={ store.refresh(true) },enabled=!store.restoring,modifier=Modifier.weight(1f)) { Text(tr(R.string.restore)) }
-                    TextButton(onClick={ privacy(s,activity) },modifier=Modifier.weight(1f)) { Text(tr(R.string.privacy)) }
+                    TextButton(onClick={ openLegal(s,activity,policy) },modifier=Modifier.weight(1f).testTag("privacy")) {
+                        Text(tr(R.string.privacy),textAlign=TextAlign.Center)
+                    }
+                    TextButton(onClick={ openLegal(s,activity,terms) },modifier=Modifier.weight(1f).testTag("terms")) {
+                        Text(tr(R.string.terms),textAlign=TextAlign.Center)
+                    }
                 }
             }
         }

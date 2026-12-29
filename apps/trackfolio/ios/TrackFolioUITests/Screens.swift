@@ -54,10 +54,18 @@ final class Screens: XCTestCase {
     func testSettingsAndRetry() {
         tap("settings")
         capture("settings")
+        for id in ["privacy", "terms", "manageSubscription"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].waitForExistence(timeout: 5), id)
+        }
         tap("units")
         tap("Imperial mi/ft")
         tap("unlock")
         XCTAssertTrue(app.buttons["retry"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["TrackFolio Pro Annual"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "24 hours")).firstMatch.exists)
+        for id in ["privacy", "terms"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.isHittable, id)
+        }
         capture("paywall")
         tap("retry")
     }

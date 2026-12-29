@@ -70,8 +70,12 @@ class DeviceTests {
         tag("done").performClick()
         tag("settings").performClick()
         capture("settings")
+        listOf("privacy","terms","manageSubscription").forEach { tag(it).assertHasClickAction() }
         tag("unlock").performScrollTo().performClick()
         compose.waitUntil(30000) { !model.store.loading }
+        tag("annualTitle").assertExists()
+        tag("renewal").assertExists()
+        listOf("privacy","terms").forEach { tag(it).assertHasClickAction() }
         capture("paywall")
         compose.waitUntil(30000) { !model.store.loading }
         if (model.store.displayPrice==null) tag("retry").assertExists().performClick()

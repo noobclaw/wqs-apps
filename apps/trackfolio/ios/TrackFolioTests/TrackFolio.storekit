@@ -1,11 +1,89 @@
 {
- "identifier":"D876AB49-7791-40C9-84F2-1D55687FA692",
- "nonRenewingSubscriptions":[],
- "products":[{
-   "displayPrice":"12.99", "familyShareable":false, "internalID":"3100000001",
-   "localizations":[{"description":"Export edited and converted tracks without limits.","displayName":"TrackFolio Pro","locale":"en_US"}],
-   "productID":"com.qunsheng.trackfolio.pro_unlock","referenceName":"TrackFolio Pro","type":"NonConsumable"
- }],
- "settings":{"_locale":"en_US","_storefront":"USA","_failTransactionsEnabled":false},
- "subscriptionGroups":[], "version":{"major":3,"minor":0}
+  "identifier": "D876AB49-7791-40C9-84F2-1D55687FA692",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_failTransactionsEnabled": false
+  },
+  "subscriptionGroups": [
+    {
+      "id": "3100000002",
+      "localizations": [],
+      "name": "TrackFolio Pro",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "12.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "3100000003",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Unlimited edited GPX and KML exports.",
+              "displayName": "TrackFolio Pro Annual",
+              "locale": "en_US"
+            },
+            {
+              "description": "無限次匯出編輯後的 GPX 和 KML 檔案。",
+              "displayName": "TrackFolio Pro 年度訂閱",
+              "locale": "zh_Hant"
+            },
+            {
+              "description": "无限次导出编辑后的 GPX 和 KML 文件。",
+              "displayName": "TrackFolio Pro 年度订阅",
+              "locale": "zh_Hans"
+            },
+            {
+              "description": "編集した軌跡を GPX・KML 形式で何度でも書き出せます。",
+              "displayName": "TrackFolio Pro 年間プラン",
+              "locale": "ja_JP"
+            },
+            {
+              "description": "편집한 트랙을 GPX 및 KML로 무제한 내보낼 수 있습니다.",
+              "displayName": "TrackFolio Pro 연간 구독",
+              "locale": "ko_KR"
+            },
+            {
+              "description": "Bearbeitete Tracks unbegrenzt als GPX und KML exportieren.",
+              "displayName": "TrackFolio Pro Jahresabo",
+              "locale": "de_DE"
+            },
+            {
+              "description": "Exportez vos tracés modifiés en GPX et KML sans limite.",
+              "displayName": "TrackFolio Pro annuel",
+              "locale": "fr_FR"
+            },
+            {
+              "description": "Exporta rutas editadas en GPX y KML sin límites.",
+              "displayName": "TrackFolio Pro anual",
+              "locale": "es_ES"
+            },
+            {
+              "description": "Exporte rotas editadas em GPX e KML sem limites.",
+              "displayName": "TrackFolio Pro anual",
+              "locale": "pt_BR"
+            },
+            {
+              "description": "Esporta i percorsi modificati in GPX e KML senza limiti.",
+              "displayName": "TrackFolio Pro annuale",
+              "locale": "it_IT"
+            }
+          ],
+          "productID": "com.qunsheng.trackfolio.pro_yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "TrackFolio Pro Annual",
+          "subscriptionGroupID": "3100000002",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
 }

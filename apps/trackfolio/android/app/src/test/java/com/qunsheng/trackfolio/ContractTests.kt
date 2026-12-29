@@ -64,9 +64,28 @@ class ContractTests {
         assertEquals(2,count)
         billing.close()
     }
+    @Test fun yearlyOfferUsesRecurringPhaseAndMatchingToken() {
+        assertEquals("com.qunsheng.trackfolio.pro_yearly", PRODUCT_ID)
+        // Billing v7 constructs ProductDetails from the Play service JSON.
+        val constructor = ProductDetails::class.java.getDeclaredConstructor(String::class.java)
+        constructor.isAccessible = true
+        fun details(period: String) = constructor.newInstance("""
+            {"productId":"$PRODUCT_ID","type":"${BillingClient.ProductType.SUBS}",
+             "title":"TrackFolio Pro Annual","name":"TrackFolio Pro Annual","description":"Exports",
+             "subscriptionOfferDetails":[{"basePlanId":"annual","offerIdToken":"annual-token",
+             "pricingPhases":[{"billingPeriod":"P1W","recurrenceMode":2,"formattedPrice":"Free"},
+                              {"billingPeriod":"$period","recurrenceMode":1,"formattedPrice":"EUR 15,49"}]}]}
+        """)
+        val offer = requireNotNull(details("P1Y").annualOffer())
+        assertEquals("annual-token", offer.offerToken)
+        assertEquals("EUR 15,49", offer.pricingPhases.pricingPhaseList.last().formattedPrice)
+        assertNull(details("P1M").annualOffer())
+    }
     @Test fun TC_IAP_01() {
+        ctx.getSharedPreferences("play",0).edit().putBoolean("pro",true).putBoolean("acknowledged",true).apply()
         val notices=mutableListOf<Int>()
         val billing=BillingManager(ctx) { notices.add(it) }
+        assertFalse(billing.pro)
         fun transaction(state:Int)=Purchase("""{"productId":"$PRODUCT_ID","purchaseState":$state,"acknowledged":true,"purchaseToken":"test"}""","")
         billing.process(listOf(transaction(4)),true)
         assertFalse(billing.pro)
@@ -74,6 +93,8 @@ class ContractTests {
         billing.process(listOf(transaction(0)),false)
         assertTrue(billing.pro)
         val restored=BillingManager(ctx) {}
+        assertFalse(restored.pro)
+        restored.process(listOf(transaction(0)),true)
         assertTrue(restored.pro)
         restored.process(emptyList(),true)
         assertFalse(restored.pro)
@@ -82,7 +103,7 @@ class ContractTests {
         restored.close()
         billing.close()
     }
-    @Test fun workerCallbacksAcknowledgeAllTokensBeforePersisting() {
+    @Test fun workerCallbacksAcknowledgeAllTokensBeforeGrantingAccess() {
         val main=shadowOf(Looper.getMainLooper())
         val notices=mutableListOf<Int>()
         val billing=BillingManager(ctx) {
@@ -107,13 +128,24 @@ class ContractTests {
         worker {callbacks.getValue("a")(SERVICE_UNAVAILABLE)}
         main.idle()
         assertFalse(billing.pro)
-        assertFalse(ctx.getSharedPreferences("play",0).getBoolean("pro",false))
         worker {callbacks.getValue("b")(OK)}
         assertFalse(billing.pro)
         main.idle()
         assertTrue(billing.pro)
-        assertTrue(ctx.getSharedPreferences("play",0).getBoolean("pro",false))
         assertEquals(listOf(R.string.owned),notices)
+        billing.close()
+    }
+
+    @Test fun expiredInventoryIgnoresLateAcknowledgement() {
+        val billing = BillingManager(ctx) {}
+        lateinit var finish: (Int) -> Unit
+        billing.acknowledge = { _, callback -> finish = callback }
+        val purchase = Purchase("""{"productId":"$PRODUCT_ID","purchaseState":0,"acknowledged":false,"token":"expired"}""","")
+        billing.process(listOf(purchase), true)
+        billing.process(emptyList(), true)
+        finish(OK)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(billing.pro)
         billing.close()
     }
 

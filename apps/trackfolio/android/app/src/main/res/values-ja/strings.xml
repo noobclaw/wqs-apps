@@ -41,8 +41,8 @@
     <string name="zip">ライブラリの ZIP バックアップ</string>
     <string name="restore_zip">ZIP から復元</string>
     <string name="rate">TrackFolio を評価</string>
-    <string name="unlock">TrackFolio Pro を解除</string>
-    <string name="owned">Pro 有効</string>
+    <string name="unlock">登録する</string>
+    <string name="owned">Pro 登録中</string>
     <string name="hide">地点と座標を非表示</string>
     <string name="photos">写真に保存</string>
     <string name="denied">設定で写真の保存を許可してください。</string>
@@ -50,14 +50,14 @@
     <string name="share">共有</string>
     <string name="made">TrackFolio で作成</string>
     <string name="tagline">すべてのルートをオフラインで。</string>
-    <string name="purchase">買い切りで定期購入なし。</string>
-    <string name="unlimited">保存数無制限</string>
+    <string name="purchase">編集した軌跡を GPX・KML 形式で何度でも書き出せます。</string>
+    <string name="unlimited">書き出し無制限</string>
     <string name="analytics">詳細分析</string>
-    <string name="editor">Pro 編集ツール</string>
+    <string name="editor">軌跡の編集</string>
     <string name="local">ファイルはこの端末内に保存されます。</string>
-    <string name="offer">閲覧とグラフ操作は無料。GPX と KML の書き出し回数を無制限に。</string>
+    <string name="offer">軌跡の閲覧とグラフのスクラブは何件でも無料です。編集した軌跡の書き出しは最初の2回が無料です。サンプルは回数に含まれません。</string>
     <string name="restore">購入を復元</string>
-    <string name="none_found">購入履歴がありません</string>
+    <string name="none_found">有効なサブスクリプションがありません</string>
     <string name="retry">再試行</string>
     <string name="unavailable">ストアを利用できません</string>
     <string name="pending">購入保留中</string>
@@ -66,5 +66,10 @@
     <string name="feedback">意見を送る</string>
     <string name="free_count">無料書き出し残り回数</string>
     <string name="sample">サンプル</string>
+    <string name="annual_title">TrackFolio Pro 年間プラン</string>
+    <string name="per_year">/ 年</string>
+    <string name="manage_subscription">サブスクリプションを管理</string>
+    <string name="terms">利用規約</string>
+    <string name="renewal">現在の期間が終了する24時間前までに解約しない限り、毎年自動更新されます。アカウント設定からいつでも管理・解約できます。</string>
     <string name="app_name">TrackFolio</string>
 </resources>

@@ -1,6 +1,7 @@
 import SwiftUI
 import SafariServices
 import Photos
+import StoreKit
 
 struct Sheets: View {
     @EnvironmentObject var s: Studio
@@ -78,6 +79,21 @@ struct Sheets: View {
             Text(verbatim: t.name)
         }
     }
+    @MainActor
+    private func manageSubscription() async {
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }) {
+            do {
+                try await AppStore.showManageSubscriptions(in: scene)
+                await store.refresh()
+                return
+            } catch {
+                // The web account page also works when the native sheet is unavailable.
+            }
+        }
+        await UIApplication.shared.open(URL(string: "https://apps.apple.com/account/subscriptions")!)
+    }
+
     private var settings: some View {
         List {
             Section {
@@ -92,7 +108,10 @@ struct Sheets: View {
                     web = true
                 } label: {
                     Label(s.l("privacy"), systemImage: "lock.fill")
-                }
+                }.accessibilityIdentifier("privacy")
+                Link(destination: terms) {
+                    Label(s.l("terms"), systemImage: "doc.text")
+                }.accessibilityIdentifier("terms")
                 Picker(selection: $s.imperial) {
                     Text(verbatim: s.l("metric") + " km/m").tag(false)
                     Text(verbatim: s.l("imperial") + " mi/ft").tag(true)
@@ -119,11 +138,22 @@ struct Sheets: View {
                     s.page = .pro
                 } label: {
                     HStack {
-                        Label(s.l(store.pro ? "owned" : "unlock"), systemImage: "mountain.2.fill")
+                        Label(s.l("annual_title"), systemImage: "mountain.2.fill")
                         Spacer()
-                        if !store.pro, let p = store.product { Text(verbatim: p.displayPrice).bold() }
+                        if store.pro {
+                            Text(verbatim: s.l("owned"))
+                        } else if let product = store.product {
+                            Text(verbatim: product.displayPrice + " " + s.l("per_year")).bold()
+                        }
                     }
                 }.accessibilityIdentifier("unlock")
+                Button {
+                    Task { await manageSubscription() }
+                } label: {
+                    Label(s.l("manage_subscription"), systemImage: "calendar")
+                }.accessibilityIdentifier("manageSubscription")
+            } footer: {
+                Text(verbatim: s.l("renewal"))
             }
             if s.stats != nil {
                 Section(s.l("card")) {
@@ -274,65 +304,94 @@ struct Paywall: View {
     @EnvironmentObject var s: Studio
     @EnvironmentObject var store: Store
     @Binding var web: Bool
-    var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Spacer(minLength: 200)
-                    Text("TrackFolio Pro").font(.system(size: 39, weight: .bold, design: .serif))
-                    Text(verbatim: s.l("tagline")).font(.headline)
-                    Text(verbatim: s.l("purchase")).foregroundStyle(.white.opacity(0.84))
-                }.foregroundStyle(.white).padding(23).frame(maxWidth: .infinity, alignment: .leading)
-                    .background {
-                        ZStack {
-                            if let img = bundleJPG("summit") {
-                                Image(uiImage: img).resizable().scaledToFill()
-                            }
-                            LinearGradient(
-                                colors: [.clear, .clear, Color(red: 0.02, green: 0.14, blue: 0.11)],
-                                startPoint: .top, endPoint: .bottom)
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var actions: AnyLayout {
+        textSize >= .xxLarge ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+    }
+
+    private var benefits: some View {
+        VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                Spacer(minLength: 112)
+                Text(verbatim: s.l("annual_title")).font(.system(.largeTitle, design: .serif, weight: .bold))
+                    .multilineTextAlignment(.leading)
+                Text(verbatim: s.l("tagline")).font(.headline)
+                Text(verbatim: s.l("purchase")).foregroundStyle(.white.opacity(0.84))
+            }.foregroundStyle(.white).padding(23).frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    ZStack {
+                        if let img = bundleJPG("summit") {
+                            Image(uiImage: img).resizable().scaledToFill()
                         }
-                    }.clipped()
-                HStack(alignment: .top) {
-                    ForEach(0..<3, id: \.self) { i in
-                        VStack(spacing: 12) {
-                            Image(systemName: ["square.3.layers.3d", "chart.xyaxis.line", "crop"][i]).font(
-                                .title2)
-                            Text(verbatim: s.l(["unlimited", "analytics", "editor"][i])).font(
-                                .subheadline.bold())
-                        }.frame(maxWidth: .infinity, minHeight: 100).padding(5)
-                            .background(
-                                (i == 1 ? amber : pine).opacity(0.11), in: RoundedRectangle(cornerRadius: 18))
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.5), Color(red: 0.02, green: 0.14, blue: 0.11)],
+                            startPoint: .top, endPoint: .bottom)
                     }
-                }.padding(.horizontal, 12).padding(.top, 12)
-                Text(verbatim: s.l("offer")).font(.footnote).padding(.horizontal)
-                Label(s.l("local"), systemImage: "lock").font(.footnote.bold()).padding(10)
-            }.multilineTextAlignment(.center)
-            VStack(spacing: 12) {
-                if store.processing || store.loading {
-                    ProgressView()
-                } else if store.pro {
-                    Text(verbatim: s.l("owned")).bold()
-                } else if let product = store.product {
-                    HStack {
-                        Text(verbatim: product.displayPrice).font(.title2.bold())
-                        Spacer()
-                        Button(s.l("unlock")) { Task { await store.transact(restore: false) } }
-                            .buttonStyle(.borderedProminent).tint(pine)
-                    }
-                } else {
-                    HStack {
-                        Text(verbatim: s.l("unavailable"))
-                        Button(s.l("retry")) { Task { await store.load() } }.accessibilityIdentifier("retry")
-                    }
+                }.clipped()
+            HStack(alignment: .top) {
+                ForEach(0..<3, id: \.self) { i in
+                    VStack(spacing: 12) {
+                        Image(systemName: ["square.3.layers.3d", "chart.xyaxis.line", "crop"][i]).font(
+                            .title2)
+                        Text(verbatim: s.l(["unlimited", "analytics", "editor"][i])).font(
+                            .subheadline.bold())
+                    }.frame(maxWidth: .infinity, minHeight: 100).padding(5)
+                        .background(
+                            (i == 1 ? amber : pine).opacity(0.11), in: RoundedRectangle(cornerRadius: 18))
                 }
-                if !store.status.isEmpty { Text(verbatim: s.l(store.status)) }
-                HStack {
-                    Button(s.l("restore")) { Task { await store.transact(restore: true) } }.disabled(store.processing)
+            }.padding(.horizontal, 12).padding(.top, 12)
+            Text(verbatim: s.l("offer")).font(.footnote).padding(.horizontal)
+            Label(s.l("local"), systemImage: "lock").font(.footnote.bold()).padding(10)
+        }.multilineTextAlignment(.center)
+    }
+
+    private var checkout: some View {
+        VStack(spacing: 10) {
+            Text(verbatim: s.l("renewal")).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            if store.processing || store.loading {
+                ProgressView()
+            } else if store.pro {
+                Text(verbatim: s.l("owned")).bold()
+            } else if let product = store.product {
+                actions {
+                    Text(verbatim: product.displayPrice + " " + s.l("per_year")).font(.title2.bold())
                     Spacer()
-                    Button(s.l("privacy")) { web = true }
-                }.font(.footnote.bold())
-            }.padding().background(.thickMaterial)
+                    Button(s.l("unlock")) { Task { await store.transact(restore: false) } }
+                        .buttonStyle(.borderedProminent).tint(pine)
+                }
+            } else {
+                actions {
+                    Text(verbatim: s.l("unavailable"))
+                    Button(s.l("retry")) { Task { await store.load() } }.accessibilityIdentifier("retry")
+                }
+            }
+            if !store.status.isEmpty && store.status != "owned" {
+                Text(verbatim: s.l(store.status))
+            }
+            Button(s.l("restore")) { Task { await store.transact(restore: true) } }
+                .disabled(store.processing).font(.subheadline)
+            actions {
+                Button(s.l("privacy")) { web = true }.accessibilityIdentifier("privacy")
+                Spacer()
+                Link(s.l("terms"), destination: terms).accessibilityIdentifier("terms")
+            }.font(.footnote.bold()).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }.padding().background(.thickMaterial)
+    }
+
+    var body: some View {
+        Group {
+            if textSize >= .xxLarge {
+                ScrollView {
+                    benefits
+                    checkout
+                }
+            } else {
+                VStack(spacing: 0) {
+                    ScrollView { benefits }
+                    checkout
+                }
+            }
         }.overlay(alignment: .topTrailing) {
             Button {
                 s.page = nil
@@ -341,6 +400,7 @@ struct Paywall: View {
             }.padding()
         }.task {
             store.status = ""
+            await store.refresh()
             if store.product == nil && !store.loading { await store.load() }
         }
     }

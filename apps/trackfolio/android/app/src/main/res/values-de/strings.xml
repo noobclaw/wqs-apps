@@ -41,8 +41,8 @@
     <string name="zip">Sammlung als ZIP</string>
     <string name="restore_zip">Aus ZIP wiederherstellen</string>
     <string name="rate">TrackFolio bewerten</string>
-    <string name="unlock">TrackFolio Pro freischalten</string>
-    <string name="owned">Pro aktiviert</string>
+    <string name="unlock">Abonnieren</string>
+    <string name="owned">Pro-Abo aktiv</string>
     <string name="hide">Wegpunkte und Koordinaten ausblenden</string>
     <string name="photos">In Fotos sichern</string>
     <string name="denied">Erlaube das Speichern von Fotos in den Einstellungen.</string>
@@ -50,14 +50,14 @@
     <string name="share">Teilen</string>
     <string name="made">Erstellt mit TrackFolio</string>
     <string name="tagline">Alle Routen komplett offline.</string>
-    <string name="purchase">Einmal kaufen. Kein Abo.</string>
-    <string name="unlimited">Unbegrenzte Sammlung</string>
+    <string name="purchase">Bearbeitete Tracks unbegrenzt als GPX und KML exportieren.</string>
+    <string name="unlimited">Unbegrenzte Exporte</string>
     <string name="analytics">Alle Analysen</string>
-    <string name="editor">Pro-Editor</string>
+    <string name="editor">Track-Editor</string>
     <string name="local">Deine Dateien bleiben auf diesem Gerät.</string>
-    <string name="offer">Ansicht und Profil sind kostenlos. GPX und KML unbegrenzt exportieren.</string>
+    <string name="offer">Du kannst beliebig viele Tracks kostenlos ansehen und ihre Profile durchgehen. Die ersten 2 Exporte bearbeiteter Tracks sind kostenlos. Beispieltracks zählen nicht mit.</string>
     <string name="restore">Käufe wiederherstellen</string>
-    <string name="none_found">Kein Kauf gefunden</string>
+    <string name="none_found">Kein aktives Abo gefunden</string>
     <string name="retry">Erneut versuchen</string>
     <string name="unavailable">Store nicht verfügbar</string>
     <string name="pending">Kauf ausstehend</string>
@@ -66,5 +66,10 @@
     <string name="feedback">Feedback senden</string>
     <string name="free_count">Übrige Gratisexporte</string>
     <string name="sample">Beispiel</string>
+    <string name="annual_title">TrackFolio Pro Jahresabo</string>
+    <string name="per_year">/ Jahr</string>
+    <string name="manage_subscription">Abonnement verwalten</string>
+    <string name="terms">Nutzungsbedingungen</string>
+    <string name="renewal">Das Abo verlängert sich automatisch um ein Jahr, wenn du es nicht mindestens 24 Stunden vor Ablauf des aktuellen Zeitraums kündigst. Du kannst es jederzeit in den Kontoeinstellungen verwalten oder kündigen.</string>
     <string name="app_name">TrackFolio</string>
 </resources>

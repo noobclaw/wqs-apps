@@ -1,9 +1,12 @@
 # #31 TrackFolio — Acceptance Gate (`ACCEPTANCE.md`)
 
 - **App**: `GPX Viewer: TrackFolio` (`com.qunsheng.trackfolio`, `AppleID-2`, `noobclaw/wqs-apps@app/trackfolio`)
+- On 2026-12-29 the user selected **TrackFolio Pro Annual**, an auto-renewable subscription at **$12.99/year** in the US, with product ID `com.qunsheng.trackfolio.pro_yearly`.
 - **Exit Gates (ALL Mandatory Before TestFlight / ASC Submission)**:
   - [ ] **G1–G2**: 1–3★ competitor teardown (`r13_exact_niche_31_32.json` + `r13_reviews_31_32.json`), `PLAN.md`, `TEST-CASES.md`, `ACCEPTANCE.md` complete.
   - [ ] **Design Gate (Iron Rules 5, 17, 22)**: Codex-generated light alpine-ceramic 3D icon locked; anti-template Full-Bleed Map + Floating Glass Pills + Draggable Elevation Sheet UI approved.
   - [ ] **G4–G6 Dual CI**: iOS XCTest/XCUITest + Android JVM/Robolectric/Lint/Emulator 100% green, all 10 locales verified, screenshots visually inspected (`en`, `zh-Hant`, `ja`, `de`, light/dark, Paywall, Settings, Share Card, Track Editor).
   - [ ] **G5/G8a 100% Line-by-Line Source Audit (Iron Rule 22)**: Independent `research` subagent audits 100% of Swift & Kotlin files — zero P0/P1 real-device bugs (50k GPX performance, Garmin `<gpxx:rpt>`, StoreKit 2, Play Billing v7 Main-Looper + ack gating, `isExcludedFromBackup`, denied Photos alert).
-  - [ ] **TestFlight & ASC (Iron Rules 16, 18, 20)**: Build `VALID`, real ASC `iconAssetToken` visually verified byte/pixel match, `primaryLocale = en-US`, 14-language ASO, 175 countries Free + `$12.99` IAP, privacy `https://bigpump.cc/privacy/`, `APP_MATRIX.md` synced.
+  - [ ] **Subscription products** match the plan in App Store Connect (TrackFolio Pro group, `P1Y`) and Google Play Console (`SUBS`, auto-renewing annual base plan). Verify purchase, restore, renewal, cancellation, expiry and revoked access in both sandboxes. Confirm unlimited free viewing and scrubbing, two free edited GPX/KML exports and exempt sample tracks.
+  - [ ] **Guideline 3.1.2(c)** review covers all ten languages on both platforms. Check annual title, localized price per year, auto-renewal, cancellation at least 24 hours before the end of the period, and Manage Subscription in Settings. Test [Privacy Policy](https://bigpump.cc/privacy/) and [Terms of Use](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/) in Settings and on the paywall. Verify both links in App Store metadata.
+  - [ ] **TestFlight & ASC (Iron Rules 16, 18, 20)**: Build `VALID`, real ASC `iconAssetToken` visually verified byte/pixel match, `primaryLocale = en-US`, 14-language ASO, 175 countries with free download and annual subscription, privacy `https://bigpump.cc/privacy/`, `APP_MATRIX.md` synced.
