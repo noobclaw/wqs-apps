@@ -21,7 +21,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.tilegrid
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
     info:
       path: TileGrid/Info.plist
       properties:

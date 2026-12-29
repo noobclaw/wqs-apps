@@ -151,6 +151,7 @@ struct Planner: View {
     @State private var dragSource:P?
     @State private var coarse=false
     @Environment(\.dynamicTypeSize) var type
+    @Environment(\.colorScheme) private var scheme
     var t:Words { s.words }
     var body:some View {
         GeometryReader { g in
@@ -240,6 +241,7 @@ struct Planner: View {
                             }.accessibilityLabel(t("fit")).accessibilityIdentifier("fit")
                         }
                     }.padding(8)
+                    .tint(scheme == .dark ? Color(red:0.45,green:0.68,blue:1.0) : Color(uiColor:Drawing.blue))
                 } else { ProgressView() }
             }.frame(width:g.size.width,height:g.size.height).clipped().coordinateSpace(name:"board")
         }
