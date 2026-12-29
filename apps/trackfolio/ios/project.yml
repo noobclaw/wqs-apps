@@ -1,0 +1,81 @@
+name: TrackFolio
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    TARGETED_DEVICE_FAMILY: "1"
+    APP_STORE_ID: "6853163537"
+    SWIFT_VERSION: "5.0"
+    HEADER_SEARCH_PATHS: "$(inherited) $(SDKROOT)/usr/include/libxml2"
+    DEVELOPMENT_TEAM: 32LC7XDUPD
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: 1
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+targets:
+  TrackFolio:
+    type: application
+    platform: iOS
+    sources:
+      - path: TrackFolio
+        excludes: [Info.plist, "*.gpx", "*.kml"]
+      - path: TrackFolio/Dolomites_Seceda_Loop.gpx
+        buildPhase: resources
+      - path: TrackFolio/Alpine_Pass_Garmin_Route.gpx
+        buildPhase: resources
+      - path: TrackFolio/Kyoto_Fushimi_Ridge.kml
+        buildPhase: resources
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.trackfolio
+        INFOPLIST_FILE: TrackFolio/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+  TrackFolioTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TrackFolioTests
+        excludes: [TrackFolio.storekit]
+      - path: TrackFolioTests/TrackFolio.storekit
+        buildPhase: resources
+    dependencies:
+      - target: TrackFolio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.trackfolio.tests
+        GENERATE_INFOPLIST_FILE: YES
+  TrackFolioUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TrackFolioUITests]
+    dependencies:
+      - target: TrackFolio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.trackfolio.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TrackFolio
+schemes:
+  TrackFolio:
+    build:
+      targets:
+        TrackFolio: all
+        TrackFolioTests: [test]
+        TrackFolioUITests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: TrackFolioTests/TrackFolio.storekit
+    test:
+      config: Debug
+      targets:
+        - TrackFolioTests
+        - TrackFolioUITests

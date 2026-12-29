@@ -1,0 +1,21 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+compose = "2024.12.01"
+billing = "7.1.1"
+review = "2.0.2"
+robolectric = "4.14.1"
+coroutines = "1.9.0"
+
+[plugins]
+serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+app = { id = "com.android.application", version.ref = "agp" }
+android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+
+[libraries]
+bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
+billing = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
+review = { module = "com.google.android.play:review-ktx", version.ref = "review" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }

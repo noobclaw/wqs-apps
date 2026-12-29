@@ -1,0 +1,6 @@
+.cache/
+.gradle/
+*.xcodeproj/
+__pycache__/
+ci-out/
+local.properties

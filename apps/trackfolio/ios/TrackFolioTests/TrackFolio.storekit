@@ -1,0 +1,11 @@
+{
+ "identifier":"D876AB49-7791-40C9-84F2-1D55687FA692",
+ "nonRenewingSubscriptions":[],
+ "products":[{
+   "displayPrice":"12.99", "familyShareable":false, "internalID":"3100000001",
+   "localizations":[{"description":"Export edited and converted tracks without limits.","displayName":"TrackFolio Pro","locale":"en_US"}],
+   "productID":"com.qunsheng.trackfolio.pro_unlock","referenceName":"TrackFolio Pro","type":"NonConsumable"
+ }],
+ "settings":{"_locale":"en_US","_storefront":"USA","_failTransactionsEnabled":false},
+ "subscriptionGroups":[], "version":{"major":3,"minor":0}
+}
