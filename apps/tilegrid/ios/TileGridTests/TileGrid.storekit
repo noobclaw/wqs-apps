@@ -1,0 +1,16 @@
+{
+  "identifier": "0EF726A2-267E-48A1-91E0-8479F1D0EC2A",
+  "nonRenewingSubscriptions": [],
+  "products": [{
+    "displayPrice": "12.99",
+    "familyShareable": false,
+    "internalID": "100032",
+    "localizations": [{"description": "Unlimited rooms, cutouts, patterns and scale PDF exports.", "displayName": "TileGrid Pro", "locale": "en_US"}],
+    "productID": "com.qunsheng.tilegrid.pro_unlock",
+    "referenceName": "TileGrid Pro",
+    "type": "NonConsumable"
+  }],
+  "settings": {"_applicationInternalID": "6853163887", "_developerTeamID": "32LC7XDUPD", "_locale": "en_US", "_storefront": "USA"},
+  "subscriptionGroups": [],
+  "version": {"major": 3, "minor": 0}
+}

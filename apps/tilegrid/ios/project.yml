@@ -1,0 +1,69 @@
+name: TileGrid
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: 32LC7XDUPD
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+    APP_STORE_ID: "6853163887"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  TileGrid:
+    type: application
+    platform: iOS
+    sources: [TileGrid]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.tilegrid
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+    info:
+      path: TileGrid/Info.plist
+      properties:
+        CFBundleDisplayName: TileGrid
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        APP_STORE_ID: $(APP_STORE_ID)
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryAddUsageDescription: Allow TileGrid to save your layout cards to Photos.
+  TileGridTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TileGridTests
+        excludes: ["*.storekit"]
+    dependencies:
+      - target: TileGrid
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.tilegrid.tests
+  TileGridUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TileGridUITests]
+    dependencies:
+      - target: TileGrid
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.tilegrid.uitests
+        TEST_TARGET_NAME: TileGrid
+schemes:
+  TileGrid:
+    build:
+      targets:
+        TileGrid: all
+    run:
+      storeKitConfiguration: TileGridTests/TileGrid.storekit
+    test:
+      targets:
+        - TileGridTests
+        - TileGridUITests

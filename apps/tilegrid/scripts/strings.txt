@@ -1,0 +1,82 @@
+layout|Layout|鋪排|铺排|割り付け|배치|Verlegung|Calepinage|Diseño|Paginação|Posa
+materials|Materials|材料|材料|材料|자재|Material|Matériaux|Materiales|Materiais|Materiali
+projects|Projects|專案|项目|プロジェクト|프로젝트|Projekte|Projets|Proyectos|Projetos|Progetti
+settings|Settings|設定|设置|設定|설정|Einstellungen|Réglages|Ajustes|Configurações|Impostazioni
+bath|Master Bath|主浴室|主卫|メイン浴室|안방 욕실|Hauptbad|Salle de bains|Baño principal|Banheiro principal|Bagno principale
+kitchen|Kitchen Backsplash|廚房防濺牆|厨房防溅墙|キッチンの壁|주방 벽면|Küchenrückwand|Crédence|Frente de cocina|Parede da cozinha|Paraschizzi
+entry|Entry Foyer|玄關|玄关|玄関|현관|Eingang|Entrée|Recibidor|Hall de entrada|Ingresso
+tub|Tub|浴缸|浴缸|浴槽|욕조|Wanne|Baignoire|Bañera|Banheira|Vasca
+vanity|Vanity|洗手台|洗手台|洗面台|세면대|Waschtisch|Vasque|Lavabo|Pia|Lavabo
+rectangle|Rectangle|矩形|矩形|長方形|직사각형|Rechteck|Rectangle|Rectángulo|Retângulo|Rettangolo
+ell|L-Shape|L 形|L 形|L字形|L자형|L-Form|En L|En L|Em L|A L
+tee|T-Shape|T 形|T 形|T字形|T자형|T-Form|En T|En T|Em T|A T
+custom|Custom|自訂|自定义|自由形状|사용자 설정|Frei|Sur mesure|A medida|Personalizado|Libero
+hole|Cutout|挖空|挖空|除外部分|제외 영역|Aussparung|Réservation|Hueco|Recorte|Rientranza
+tile|Tile|磁磚|瓷砖|タイル|타일|Fliese|Carreau|Baldosa|Piso|Piastrella
+grout|Grout|填縫劑|填缝剂|目地材|줄눈재|Fugenmörtel|Joint|Lechada|Rejunte|Stucco
+room|Room|房間|房间|部屋|공간|Raum|Pièce|Estancia|Ambiente|Stanza
+grid|Grid|直鋪|直铺|通し目地|격자|Raster|Droite|Recta|Reta|Dritta
+half|Bond ½|錯位 ½|错位 ½|ずらし ½|엇갈림 ½|Versatz ½|Décalé ½|Traba ½|Junta ½|Sfalsata ½
+third|Bond ⅓|錯位 ⅓|错位 ⅓|ずらし ⅓|엇갈림 ⅓|Versatz ⅓|Décalé ⅓|Traba ⅓|Junta ⅓|Sfalsata ⅓
+diagonal|45°|45°|45°|45°|45°|45°|45°|45°|45°|45°
+herring|Herringbone|人字鋪|人字铺|ヘリンボーン|헤링본|Fischgrät|Chevrons|Espiga|Espinha de peixe|Spina di pesce
+slivers|Slivers|窄條|窄条|細い端材|좁은 조각|Schmale Stücke|Coupes fines|Tiras finas|Tiras finas|Strisce sottili
+origin|Locked origin|鎖定原點|锁定原点|固定した原点|원점 고정|Fester Ursprung|Origine fixe|Origen fijo|Origem fixa|Origine fissa
+center|Center|中心|中心|中央|중앙|Mitte|Centre|Centro|Centro|Centro
+corner|Corner|角落|角落|隅|모서리|Ecke|Angle|Esquina|Canto|Angolo
+lock|Nudges stay in place|微調後保持位置|微调后保持位置|調整位置を保持します|조정한 위치 유지|Versatz bleibt erhalten|Décalage conservé|Se conserva el ajuste|Ajustes preservados|Spostamento mantenuto
+dimensions|Dimensions|尺寸|尺寸|寸法|치수|Maße|Dimensions|Dimensiones|Dimensões|Dimensioni
+done|Done|完成|完成|完了|완료|Fertig|Terminé|Listo|Concluir|Fine
+cancel|Cancel|取消|取消|キャンセル|취소|Abbrechen|Annuler|Cancelar|Cancelar|Annulla
+width|Width|寬度|宽度|幅|너비|Breite|Largeur|Ancho|Largura|Larghezza
+length|Length|長度|长度|長さ|길이|Länge|Longueur|Largo|Comprimento|Lunghezza
+depth|Thickness|厚度|厚度|厚さ|두께|Stärke|Épaisseur|Espesor|Espessura|Spessore
+joint|Joint width|縫寬|缝宽|目地幅|줄눈 폭|Fugenbreite|Largeur du joint|Ancho de junta|Largura da junta|Larghezza fuga
+vertex|Vertex|頂點|顶点|頂点|꼭짓점|Eckpunkt|Sommet|Vértice|Vértice|Vertice
+name|Name|名稱|名称|名前|이름|Name|Nom|Nombre|Nome|Nome
+whole|Whole tiles|整磚|整砖|全形タイル|온장|Ganze Fliesen|Entiers|Enteras|Inteiras|Intere
+cuts|Cut tiles|裁切磚|切割砖|カットタイル|절단 타일|Zuschnitte|Découpes|Cortadas|Cortadas|Tagliate
+reuse|Reusable offcuts|可重用餘料|可复用余料|再利用可能な端材|재사용 조각|Nutzbare Reste|Chutes réutilisables|Recortes útiles|Sobras úteis|Ritagli utili
+boxes|Boxes needed|所需箱數|所需箱数|必要な箱数|필요 상자 수|Benötigte Kartons|Cartons requis|Cajas necesarias|Caixas necessárias|Scatole necessarie
+total|Total tiles|磁磚總數|瓷砖总数|タイル総数|총 타일 수|Fliesen gesamt|Total des carreaux|Total de baldosas|Total de peças|Piastrelle totali
+perbox|Tiles per box|每箱片數|每箱片数|枚数／箱|상자당 수량|Stück pro Karton|Carreaux par carton|Piezas por caja|Peças por caixa|Pezzi per scatola
+coverage|Area per box|每箱面積|每箱面积|面積／箱|상자당 면적|Fläche pro Karton|Surface par carton|Área por caja|Área por caixa|Area per scatola
+waste|Waste allowance|損耗預留|损耗预留|予備率|여유분|Verschnitt|Marge de perte|Margen de merma|Margem de perda|Sfrido
+mortar|Thinset mortar|磁磚黏著劑|瓷砖胶|接着モルタル|타일 접착제|Dünnbettmörtel|Mortier-colle|Mortero adhesivo|Argamassa colante|Malta adesiva
+trowel|Trowel notch|鏝刀齒深|抹刀齿深|くし目|흙손 톱니|Zahnung|Denture|Diente de llana|Dente da desempenadeira|Dentatura
+bags|Bags|袋數|袋数|袋数|포대 수|Säcke|Sacs|Sacos|Sacos|Sacchi
+pdf|Export scale layout + cut-list PDF|匯出比例圖與裁切清單 PDF|导出比例图与切割清单 PDF|縮尺図と加工表をPDF出力|축척 도면과 절단표 PDF 내보내기|Maßplan und Schnittliste als PDF|Exporter le plan à l’échelle et les coupes en PDF|Exportar plano a escala y cortes en PDF|Exportar planta em escala e cortes em PDF|Esporta pianta in scala e tagli in PDF
+cutlist|Cut list|裁切清單|切割清单|加工表|절단 목록|Schnittliste|Liste de coupe|Lista de cortes|Lista de cortes|Elenco tagli
+share|Share Card|分享圖卡|分享卡片|共有カード|공유 카드|Plan teilen|Fiche à partager|Compartir ficha|Compartilhar cartão|Condividi scheda
+hide|Hide room and project name|隱藏房間與專案名稱|隐藏房间和项目名称|部屋名とプロジェクト名を隠す|공간 및 프로젝트 이름 숨기기|Raum- und Projektnamen ausblenden|Masquer le nom de la pièce et du projet|Ocultar nombre de estancia y proyecto|Ocultar nome do ambiente e projeto|Nascondi nome stanza e progetto
+photos|Save to Photos|儲存到相簿|保存到相册|写真に保存|사진에 저장|In Fotos sichern|Enregistrer dans Photos|Guardar en Fotos|Salvar em Fotos|Salva in Foto
+permission|Allow TileGrid to save your layout cards to Photos.|允許 TileGrid 將鋪排圖卡儲存到相簿。|允许 TileGrid 将铺排卡片保存到相册。|割り付けカードを写真に保存するには許可が必要です。|배치 카드를 사진에 저장하도록 허용하세요.|Erlaube TileGrid, Pläne in Fotos zu sichern.|Autorisez TileGrid à enregistrer vos plans dans Photos.|Permite que TileGrid guarde tus planos en Fotos.|Permita que o TileGrid salve plantas em Fotos.|Consenti a TileGrid di salvare le schede in Foto.
+open|Open Settings|開啟設定|打开设置|設定を開く|설정 열기|Einstellungen öffnen|Ouvrir les réglages|Abrir ajustes|Abrir configurações|Apri impostazioni
+add|Add room|新增房間|添加房间|部屋を追加|공간 추가|Raum hinzufügen|Ajouter une pièce|Añadir estancia|Adicionar ambiente|Aggiungi stanza
+duplicate|Duplicate|製作副本|复制|複製|복제|Duplizieren|Dupliquer|Duplicar|Duplicar|Duplica
+delete|Delete|刪除|删除|削除|삭제|Löschen|Supprimer|Eliminar|Excluir|Elimina
+backup|Back up JSON|備份 JSON|备份 JSON|JSONに保存|JSON 백업|JSON sichern|Sauvegarder en JSON|Guardar JSON|Salvar JSON|Salva JSON
+import|Restore JSON|還原 JSON|恢复 JSON|JSONを復元|JSON 복원|JSON laden|Restaurer le JSON|Restaurar JSON|Restaurar JSON|Ripristina JSON
+replace|Replace all rooms?|取代所有房間？|替换所有房间？|全部屋を置き換えますか？|모든 공간을 교체할까요?|Alle Räume ersetzen?|Remplacer toutes les pièces ?|¿Reemplazar todas las estancias?|Substituir todos os ambientes?|Sostituire tutte le stanze?
+language|Language|語言|语言|言語|언어|Sprache|Langue|Idioma|Idioma|Lingua
+privacy|Privacy Policy|隱私權政策|隐私政策|プライバシーポリシー|개인정보 처리방침|Datenschutz|Politique de confidentialité|Política de privacidad|Política de privacidade|Informativa sulla privacy
+units|Unit system|單位制|单位制|単位系|단위 체계|Maßsystem|Unités|Unidades|Unidades|Unità
+feet|ft-in 1/16″|英呎英吋 1/16″|英尺英寸 1/16″|フィート・インチ 1/16″|피트·인치 1/16″|Fuß/Zoll 1/16″|Pieds/pouces 1/16″|Pies y pulgadas 1/16″|Pés e polegadas 1/16″|Piedi e pollici 1/16″
+inches|Inches only|僅英吋|仅英寸|インチのみ|인치만|Nur Zoll|Pouces seuls|Solo pulgadas|Só polegadas|Solo pollici
+metric|mm|毫米|毫米|mm|mm|mm|mm|mm|mm|mm
+rate|Rate TileGrid|為 TileGrid 評分|为 TileGrid 评分|TileGridを評価|TileGrid 평가|TileGrid bewerten|Noter TileGrid|Valorar TileGrid|Avaliar TileGrid|Valuta TileGrid
+feedback|Send feedback|傳送意見|发送反馈|意見を送る|의견 보내기|Feedback senden|Donner un avis|Enviar comentarios|Enviar opinião|Invia commenti
+unlock|Unlock Pro|解鎖 Pro|解锁 Pro|Proを購入|Pro 잠금 해제|Pro freischalten|Débloquer Pro|Desbloquear Pro|Desbloquear Pro|Sblocca Pro
+free|Free|免費|免费|無料|무료|Kostenlos|Gratuit|Gratis|Grátis|Gratis
+features|Features|功能|功能|機能|기능|Funktionen|Fonctions|Funciones|Recursos|Funzioni
+unlimited|Unlimited|無上限|无限|無制限|무제한|Unbegrenzt|Illimité|Sin límite|Ilimitado|Illimitate
+combined|Multi-room totals|多房間合計|多房间合计|全部屋の合計|공간 합계|Raumsummen|Totaux des pièces|Totales por proyecto|Totais do projeto|Totali del progetto
+once|Offline · One purchase · No subscription|離線使用 · 一次買斷 · 無訂閱|离线使用 · 一次买断 · 无订阅|オフライン・買い切り・定期購入なし|오프라인 · 일회성 구매 · 구독 없음|Offline · Einmalkauf · Kein Abo|Hors ligne · Achat unique · Sans abonnement|Sin conexión · Pago único · Sin suscripción|Offline · Compra única · Sem assinatura|Offline · Acquisto unico · Nessun abbonamento
+restore|Restore purchases|恢復購買|恢复购买|購入を復元|구매 복원|Käufe wiederherstellen|Restaurer les achats|Restaurar compras|Restaurar compras|Ripristina acquisti
+retry|Retry|重試|重试|再試行|다시 시도|Erneut versuchen|Réessayer|Reintentar|Tentar novamente|Riprova
+invalid|Check dimensions and boundaries.|請檢查尺寸和邊界。|请检查尺寸和边界。|寸法と境界をご確認ください。|치수와 경계를 확인하세요.|Maße und Grenzen prüfen.|Vérifiez les dimensions et les limites.|Comprueba las medidas y los límites.|Confira as medidas e os limites.|Verifica dimensioni e confini.
+error|Could not complete this action.|無法完成操作。|无法完成操作。|操作を完了できません。|작업을 완료할 수 없습니다.|Vorgang fehlgeschlagen.|Échec de l’opération.|No se pudo completar la acción.|Não foi possível concluir a ação.|Operazione non riuscita.
+saved|Saved|已儲存|已保存|保存済み|저장됨|Gespeichert|Enregistré|Guardado|Salvo|Salvato
+sample|Demo|範例|示例|サンプル|예시|Beispiel|Exemple|Ejemplo|Exemplo|Esempio
+area|Net area|淨面積|净面积|正味面積|순면적|Nettofläche|Surface nette|Área neta|Área líquida|Area netta
+fit|Fit to screen|符合螢幕大小|适合屏幕|画面に合わせる|화면에 맞추기|An Bildschirm anpassen|Ajuster à l’écran|Ajustar a la pantalla|Ajustar à tela|Adatta allo schermo

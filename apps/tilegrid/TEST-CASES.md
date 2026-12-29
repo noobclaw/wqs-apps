@@ -1,0 +1,16 @@
+# #32 TileGrid — Test Cases (`TEST-CASES.md`)
+
+All cases derive directly from `PLAN.md` (`C-01`–`C-05` + Four-Piece Factory Standard + Iron Rule 22).
+
+| ID | Category | Type | Description & Pass Criteria |
+|---|---|---|---|
+| **TC-LAY-01** | Exact 4-Pattern Geometry (`C-03`) | Unit/Auto | Compute clipped layouts for Grid, Running Bond (1/2 & 1/3), 45° Diagonal, and exact 90°-interlocking Herringbone on Rectangle, L-Shape, and T-Shape rooms + obstacle cutout (tub/island). Verify zero inter-tile overlap, zero cumulative pitch drift `< 0.01"` across `20' × 20'` room, and exact Whole / Cut / Offcut Reuse counts. |
+| **TC-LAY-02** | Sliver & Origin Lock (`C-02/C-03`) | Unit/UI | Detect narrow perimeter slivers (`< 25%` of `min(tileW, tileH)`). Shifting origin via Center / Corner / `±1/8"` (`±5 mm`) D-Pad updates sliver count deterministically, persists across relaunch, and NEVER snaps back. |
+| **TC-UNT-01** | Tape-Measure Fractions (`C-01`) | Unit/UI | Support `Feet & Inches (1/16")`, `Inches Only (107-1/2")`, and `Metric (mm/cm)` with exact fractional grout widths (`1/16"`, `1/8"`, `3/16"`, `1/4"`, `3/8"`, `1/2"`). Verify `12"` tile + `1/8"` grout pitch equals exact `12.125"` (never inflated to 1"!). |
+| **TC-BOM-01** | Materials & PDF (`C-05`) | Unit/Auto | Verify Boxes Needed (with waste %), Thinset Mortar bags (by trowel notch `1/4"`, `3/8"`, `1/2"`), and ANSI Grout volume formula (`joint_w * tile_t * (L + W) / ((L + joint_w)*(W + joint_w)) * net_area`). Export multi-page vector Contractor Scale Layout & Cut-List PDF and verify valid PDF header, page count, selectable vector text, and off-main rendering. |
+| **TC-PERF-01** | Large Room Perf (`C-04`) | Unit/Auto | `20' × 20'` room with `3" × 6"` Herringbone (`2,000+` tiles) clips and computes BOM in `< 150 ms` without UI freeze. |
+| **TC-DAT-01** | Multi-Room Persistence (`C-04`) | Unit/Auto | Multi-room project CRUD (add/duplicate/delete room), combined BOM summary, atomic JSON save/reload, corrupt file `.bak` recovery, and full JSON backup/restore round-trip. |
+| **TC-IAP-01** | Quota & Paywall | Unit/UI | 1 custom room layout & materials calc free (bundled demo projects `isSample == true` exempt!); 2nd custom room or Pro Contractor PDF / 45° & Herringbone Cut-List opens Paywall first; zero hardcoded `$12.99` fallback; loading spinner + retry state; Android Billing callbacks on Main Looper + `acknowledgePurchase == OK` + `onResume()` refresh. |
+| **TC-SHR-01** | Share Card | Unit/UI | Async `1080×1350` Architectural Layout Share Card renders crisp PNG with `Hide Project Name` ON by default, toggle works, Photos denied permission opens Settings alert. |
+| **TC-L10N-01** | 10-Language Parity | Auto/UI | 100% key parity across all 10 locales + `NSPhotoLibraryAddUsageDescription`; Settings Row 1 instant in-app switch verified in `en`, `zh-Hant`, `ja`, `de` screenshots (zero clipping/overflow even at 2.0x German text). |
+| **TC-REV-01** | Rating & Isolation | Unit/Auto | 30-day two-step rating rules (iOS) / In-App Review API (Android), direct store review URL in Settings; `com.qunsheng.tilegrid`, `com.qunsheng.tilegrid.pro_unlock`, `https://bigpump.cc/privacy/`, zero `INTERNET` in Android merged release manifest, iPhone Portrait only. |

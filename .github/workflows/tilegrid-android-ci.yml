@@ -1,0 +1,143 @@
+name: TileGrid Android CI
+
+'on':
+  push:
+    paths:
+      - 'apps/tilegrid/android/**'
+      - 'apps/tilegrid/scripts/**'
+      - 'apps/tilegrid/design/icon-option-a.png'
+      - '.github/workflows/tilegrid-android-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/tilegrid/android/**'
+      - 'apps/tilegrid/scripts/**'
+      - 'apps/tilegrid/design/icon-option-a.png'
+      - '.github/workflows/tilegrid-android-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Validate translations and source isolation
+        run: python3 apps/tilegrid/scripts/verify.py
+      - name: Test, lint and build
+        run: gradle -p apps/tilegrid/android prepareRobolectricSdks testDebugUnitTest lintDebug assembleDebug bundleRelease --no-daemon
+      - name: Check merged application ID and permissions
+        if: always()
+        run: |
+          set -euo pipefail
+          root=apps/tilegrid/android/app/build/intermediates
+          mkdir -p ci-out
+          for variant in debug release; do
+            manifest=$(find "$root" -ipath "*/merged_manifest*/$variant/*/AndroidManifest.xml" | sort | head -n1)
+            test -s "$manifest"
+            cp "$manifest" "ci-out/AndroidManifest-$variant.xml"
+            python3 - "$manifest" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          app = "com.qunsheng.tilegrid"
+          assert root.get("package") == app
+          android = "{http://schemas.android.com/apk/res/android}"
+          assert root.find("application").get(android + "allowBackup") == "false"
+          actual = {tag.get(android + "name") for tag in root if tag.tag.startswith("uses-permission")}
+          assert actual == {"com.android.vending.BILLING"}, actual
+          assert root.find("application").get(android+"usesCleartextTraffic") == "false"
+          PY
+          done
+      - name: Summarize JUnit results
+        if: always()
+        run: |
+          mkdir -p ci-out
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          reports = Path("apps/tilegrid/android/app/build/test-results/testDebugUnitTest")
+          results = []
+          for report in sorted(reports.glob("*.xml")):
+              for case in ET.parse(report).iter("testcase"):
+                  status = next((tag.upper() for tag in ("error", "failure", "skipped") if case.find(tag) is not None), "PASS")
+                  results.append((case.get("classname"), case.get("name"), status, case.get("time")))
+          with Path("ci-out/TC-RESULT-android.md").open("w") as out:
+              print("# Tile Calculator: TileGrid · Android JVM and Robolectric", file=out)
+              print(f"\n{sum(row[2] == 'PASS' for row in results)}/{len(results)} tests passed. Device and Play checks are separate.\n", file=out)
+              print("| Suite | Test | Result | Seconds |\n|---|---|---|---|", file=out)
+              for row in results:
+                  print("| " + " | ".join(row) + " |", file=out)
+          assert len(results)>=5 and all(row[2] == "PASS" for row in results)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tilegrid-android-reports
+          path: |
+            ci-out/
+            apps/tilegrid/android/app/build/outputs/apk/debug/*.apk
+            apps/tilegrid/android/app/build/outputs/bundle/release/*.aab
+            apps/tilegrid/android/app/build/reports/tests/testDebugUnitTest/
+            apps/tilegrid/android/app/build/test-results/testDebugUnitTest/
+            apps/tilegrid/android/app/build/reports/lint-results-debug.*
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: >-
+            adb shell cmd connectivity airplane-mode enable;
+            adb shell svc wifi disable;
+            gradle_status=0;
+            gradle -p apps/tilegrid/android connectedDebugAndroidTest --no-daemon || gradle_status=$?;
+            mkdir -p ci-out;
+            adb pull /sdcard/Pictures/TileGrid/ ci-out/screenshots || echo "Could not pull TileGrid screenshots" >&2;
+            exit "$gradle_status"
+      - name: Verify screenshot set
+        run: |
+          for shot in layout-light layout-dark materials projects paywall settings share layout-zh-Hant layout-ja layout-de layout-de-2.0x-large settings-de-2.0x-large; do
+            test -s "ci-out/screenshots/$shot.png"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          base=Path("apps/tilegrid/android/app/build/outputs/androidTest-results")
+          tests=[t for f in base.rglob("*.xml") for t in ET.parse(f).iter("testcase")]
+          assert len(tests)>=4 and all(not any(t.find(k) is not None for k in ("skipped","failure","error")) for t in tests)
+          Path("ci-out/TC-RESULT-android.md").write_text("# API 35\n"+"".join("- "+t.get("name")+" PASS\n" for t in tests))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tilegrid-emulator
+          path: |
+            ci-out/
+            apps/tilegrid/android/app/build/reports/androidTests/
+            apps/tilegrid/android/app/build/outputs/androidTest-results/

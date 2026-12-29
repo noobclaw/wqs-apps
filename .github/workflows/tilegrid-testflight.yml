@@ -1,0 +1,219 @@
+name: TileGrid TestFlight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      APPLE_TEAM_ID: 32LC7XDUPD
+      APP_STORE_ID: "6853163887"
+    defaults:
+      run:
+        working-directory: apps/tilegrid/ios
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Validate and generate
+        run: |
+          set -euo pipefail
+          python3 ../scripts/verify.py
+          cmp ../design/icon-option-a.png TileGrid/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Import Apple Distribution identity
+        env:
+          IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 || secrets.IOS_DISTRIBUTION_CERT_P12 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_KEY_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID || secrets.ASC_API_KEY_ISSUER_ID || secrets.ASC_API_KEY_ISSUER }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 || secrets.ASC_API_KEY_BASE64 || secrets.ASC_API_KEY_CONTENT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${ASC_API_KEY_ID:?}" "${ASC_API_KEY_ISSUER_ID:?}" "${ASC_API_KEY_P8:?}" "${IOS_DIST_CERT_P12:?}" "${IOS_CERT_PASSWORD:?}"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_API_KEY_ID.p8"
+          if [[ "$ASC_API_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$ASC_API_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_API_KEY_P8" | base64 -D > "$key"
+          fi
+          echo "ASC_ID=$ASC_API_KEY_ID" >> "$GITHUB_ENV"
+          echo "ASC_ISSUER=$ASC_API_KEY_ISSUER_ID" >> "$GITHUB_ENV"
+          chain="$RUNNER_TEMP/TileGrid.keychain-db"
+          pass=$(openssl rand -hex 24)
+          security create-keychain -p "$pass" "$chain"
+          security set-keychain-settings -lut 3600 "$chain"
+          security unlock-keychain -p "$pass" "$chain"
+          security list-keychains -d user -s "$chain" login.keychain-db
+          printf '%s' "$IOS_DIST_CERT_P12" | base64 -D > "$RUNNER_TEMP/identity.p12"
+          security import "$RUNNER_TEMP/identity.p12" -k "$chain" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm "$RUNNER_TEMP/identity.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain" >/dev/null
+          security find-identity -v -p codesigning "$chain" | grep -F "$APPLE_TEAM_ID"
+      - name: Create and install App Store provisioning profile
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import base64, hashlib, json, os, re, subprocess, time
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          bundle = "com.qunsheng.tilegrid"
+          name = "TileGrid_AppStore"
+          key_id = os.environ["ASC_ID"]
+          key = Path.home() / ".appstoreconnect/private_keys" / f"AuthKey_{key_id}.p8"
+
+          def b64url(data):
+              return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+          now = int(time.time())
+          header = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
+          claims = {"iss": os.environ["ASC_ISSUER"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"}
+          message = b".".join(b64url(json.dumps(part).encode()) for part in (header, claims))
+          der = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", str(key)], input=message)
+          # OpenSSL emits two DER integers. ES256 uses fixed-width R || S.
+          if der[:2] != bytes([0x30, len(der) - 2]):
+              raise ValueError("Expected a P-256 signature")
+          offset = 2
+          signature = b""
+          for _ in range(2):
+              tag, size = der[offset:offset + 2]
+              if tag != 0x02 or not 1 <= size <= 33:
+                  raise ValueError("Invalid ECDSA integer")
+              offset += 2
+              signature += int.from_bytes(der[offset:offset + size], "big").to_bytes(32, "big")
+              offset += size
+          if offset != len(der):
+              raise ValueError("Invalid ECDSA signature length")
+          token = (message + b"." + b64url(signature)).decode()
+
+          def api(method, path, query=None, data=None):
+              url = "https://api.appstoreconnect.apple.com/v1/" + path
+              if query:
+                  url += "?" + urlencode(query)
+              request = Request(url, method=method, headers={
+                  "Authorization": "Bearer " + token, "Content-Type": "application/json"
+              }, data=json.dumps({"data": data}).encode() if data else None)
+              try:
+                  with urlopen(request, timeout=60) as response:
+                      if method != "DELETE":
+                          return json.load(response)["data"]
+              except HTTPError as error:
+                  raise SystemExit(f"{method} {path} failed ({error.code}): {error.read().decode()}") from None
+
+          bundles = api("GET", "bundleIds", {"filter[identifier]": bundle})
+          matches = [item["id"] for item in bundles if item["attributes"]["identifier"] == bundle]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one exact bundle ID for {bundle}, found {len(matches)}")
+          bundle_id = matches[0]
+
+          chain = Path(os.environ["RUNNER_TEMP"]) / "TileGrid.keychain-db"
+          identities = subprocess.check_output(["security", "find-identity", "-v", "-p", "codesigning", str(chain)], text=True)
+          fingerprints = {
+              match.group(1).upper() for line in identities.splitlines()
+              if os.environ["APPLE_TEAM_ID"] in line
+              and (match := re.match(r"\s*\d+\)\s+([0-9A-Fa-f]{40})\s+", line))
+          }
+          for cert in api("GET", "certificates", {"limit": 50}):
+              attrs = cert["attributes"]
+              if attrs["certificateType"] not in ("IOS_DISTRIBUTION", "DISTRIBUTION"):
+                  continue
+              expires = datetime.fromisoformat(attrs["expirationDate"].replace("Z", "+00:00"))
+              if expires <= datetime.now(timezone.utc) or attrs.get("activated") is False:
+                  continue
+              fingerprint = hashlib.sha1(base64.b64decode(attrs["certificateContent"])).hexdigest().upper()
+              if fingerprint in fingerprints:
+                  cert_id = cert["id"]
+                  break
+          else:
+              raise SystemExit("No active App Store Connect distribution certificate matches the imported identity")
+
+          for profile in api("GET", "profiles", {"filter[name]": name, "limit": 20}):
+              attrs = profile["attributes"]
+              if attrs["name"] == name and attrs["profileType"] == "IOS_APP_STORE":
+                  api("DELETE", "profiles/" + profile["id"])
+          profile = api("POST", "profiles", data={
+              "type": "profiles",
+              "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
+              "relationships": {
+                  "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
+                  "certificates": {"data": [{"type": "certificates", "id": cert_id}]},
+              },
+          })["attributes"]
+          content = base64.b64decode(profile["profileContent"])
+          for parent in ("MobileDevice", "Developer/Xcode/UserData"):
+              directory = Path.home() / "Library" / parent / "Provisioning Profiles"
+              directory.mkdir(parents=True, exist_ok=True)
+              (directory / (profile["uuid"] + ".mobileprovision")).write_bytes(content)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"PROFILE_NAME={name}", file=env)
+          PY
+      - name: Archive and export
+        run: |
+          set -euo pipefail
+          BUILD=$((100 + GITHUB_RUN_NUMBER))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          xcodebuild archive -project TileGrid.xcodeproj -scheme TileGrid -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/TileGrid.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" APP_STORE_ID=6853163887 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" CURRENT_PROJECT_VERSION="$BUILD"
+          python3 - <<'PY'
+          import os, plistlib
+          with open("ExportOptions.plist", "wb") as output:
+              plistlib.dump({
+                  "method": "app-store-connect",
+                  "teamID": os.environ["APPLE_TEAM_ID"],
+                  "signingStyle": "manual",
+                  "signingCertificate": "Apple Distribution",
+                  "provisioningProfiles": {"com.qunsheng.tilegrid": os.environ["PROFILE_NAME"]},
+                  "manageAppVersionAndBuildNumber": False,
+              }, output)
+          PY
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/TileGrid.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist -exportPath "$RUNNER_TEMP/ipa"
+      - name: Check signed IPA and upload
+        run: |
+          set -euo pipefail
+          ipa=$(find "$RUNNER_TEMP/ipa" -name '*.ipa' -print -quit)
+          ditto -x -k "$ipa" "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict Payload/TileGrid.app
+          codesign -dv --verbose=4 Payload/TileGrid.app 2>&1 | grep -F "TeamIdentifier=$APPLE_TEAM_ID"
+          python3 - <<'PY'
+          import os,plistlib,subprocess,json
+          from pathlib import Path
+          bundle=Path("Payload/TileGrid.app")
+          p=plistlib.loads((bundle/"Info.plist").read_bytes())
+          assert p["CFBundleIdentifier"] == "com.qunsheng.tilegrid"
+          assert p["CFBundleVersion"] == os.environ["BUILD"]
+          assert str(p["APP_STORE_ID"]) == os.environ["APP_STORE_ID"]
+          assert p["UIDeviceFamily"] == [1]
+          assert p["ITSAppUsesNonExemptEncryption"] is False
+          assert p["UISupportedInterfaceOrientations"] == ["UIInterfaceOrientationPortrait"]
+          assert not p.get("UISupportedInterfaceOrientations~ipad")
+          assert (bundle/"PrivacyInfo.xcprivacy").is_file()
+          tables={}
+          for lang in "en zh-Hant zh-Hans ja ko de fr es pt-BR it".split():
+              for table in ("InfoPlist","Localizable"):
+                  path=bundle/(lang+".lproj")/(table+".strings")
+                  values=json.loads(subprocess.check_output(["plutil","-convert","json","-o","-",str(path)]))
+                  assert values and all(values.values()) and tables.setdefault(table, set(values)) == set(values)
+                  if table=="InfoPlist": assert values["CFBundleDisplayName"] == "TileGrid"
+          PY
+          xcrun altool --upload-app --type ios -f "$ipa" --apiKey "$ASC_ID" --apiIssuer "$ASC_ISSUER" 2>&1 | tee upload.log
+          grep -Fq 'UPLOAD SUCCEEDED' upload.log
+      - name: Remove signing materials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/TileGrid.keychain-db" || true
+          rm -f "$RUNNER_TEMP/identity.p12" "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_ID:-}.p8"
