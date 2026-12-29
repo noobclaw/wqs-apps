@@ -1,0 +1,78 @@
+name: SeamRoll
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    TARGETED_DEVICE_FAMILY: "1"
+    APP_STORE_ID: "6853164262"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 32LC7XDUPD
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: 1
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+targets:
+  SeamRoll:
+    type: application
+    platform: iOS
+    sources:
+      - path: SeamRoll
+        excludes: [Info.plist]
+      - path: ../shared
+        buildPhase: resources
+    dependencies:
+      - sdk: libz.tbd
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.seamroll
+        INFOPLIST_FILE: SeamRoll/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+  SeamRollTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SeamRollTests
+        excludes: [SeamRoll.storekit]
+      - path: SeamRollTests/SeamRoll.storekit
+        buildPhase: resources
+    dependencies:
+      - target: SeamRoll
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.seamroll.tests
+        GENERATE_INFOPLIST_FILE: YES
+  SeamRollUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [SeamRollUITests]
+    dependencies:
+      - target: SeamRoll
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.seamroll.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: SeamRoll
+schemes:
+  SeamRoll:
+    build:
+      targets:
+        SeamRoll: all
+        SeamRollTests: [test]
+        SeamRollUITests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: SeamRollTests/SeamRoll.storekit
+    test:
+      config: Debug
+      targets:
+        - SeamRollTests
+        - SeamRollUITests

@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Drop all transitive permissions and supply the sole app permission explicitly. -->
+    <uses-permission tools:node="removeAll"/>
+    <uses-permission android:name="com.android.vending.BILLING"/>
+</manifest>

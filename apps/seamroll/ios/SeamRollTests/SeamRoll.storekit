@@ -1,0 +1,16 @@
+{
+  "identifier": "4F78E424-A8E7-41C4-B469-2033137D3CA0",
+  "nonRenewingSubscriptions": [],
+  "products": [{
+    "displayPrice":"9.99",
+    "familyShareable":false,
+    "internalID":"6853164262",
+    "localizations":[{"description":"Unlimited exports with a single purchase.","displayName":"SeamRoll Pro","locale":"en_US"}],
+    "productID":"com.qunsheng.seamroll.pro_unlock",
+    "referenceName":"SeamRoll Pro",
+    "type":"NonConsumable"
+  }],
+  "settings":{"_storefront":"USA","_locale":"en_US"},
+  "subscriptionGroups":[],
+  "version":{"major":3,"minor":0}
+}

@@ -1,0 +1,101 @@
+name: SeamRoll iOS CI
+on:
+  push:
+    paths:
+      - apps/seamroll/ios/**
+      - apps/seamroll/shared/**
+      - apps/seamroll/scripts/**
+      - apps/seamroll/design/icon-option-a.png
+      - .github/workflows/seamroll-ios-ci.yml
+  pull_request:
+    paths:
+      - apps/seamroll/ios/**
+      - apps/seamroll/shared/**
+      - apps/seamroll/scripts/**
+      - apps/seamroll/design/icon-option-a.png
+      - .github/workflows/seamroll-ios-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify resources and identity
+        run: |
+          set -euo pipefail
+          python3 apps/seamroll/scripts/verify.py
+          cmp apps/seamroll/design/icon-option-a.png apps/seamroll/ios/SeamRoll/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Check streaming row and pixel integrity
+        run: bash apps/seamroll/scripts/check.sh
+      - name: Generate project and boot iPhone 16
+        working-directory: apps/seamroll/ios
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          mkdir -p ci-out
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys,subprocess
+          devices=json.load(sys.stdin)["devices"]
+          for runtime in sorted((k for k in devices if ".iOS-" in k),key=lambda k:tuple(map(int,k.split(".iOS-")[1].split("-"))),reverse=True):
+              for d in devices[runtime]:
+                  if d["name"]=="iPhone 16" and d["isAvailable"]:
+                      print(d["udid"])
+                      sys.exit()
+          runtimes=json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","-j"]))["runtimes"]
+          ios=[r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
+          if not ios: sys.exit("No available iOS runtime")
+          runtime=max(ios,key=lambda r:tuple(map(int,r["version"].split("."))))
+          print(subprocess.check_output(["xcrun","simctl","create","iPhone 16","com.apple.CoreSimulator.SimDeviceType.iPhone-16",runtime["identifier"]],text=True).strip())')
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$SIM_ID" -b
+      - name: Run XCTest and XCUITest
+        working-directory: apps/seamroll/ios
+        run: |
+          xcodebuild test -project SeamRoll.xcodeproj -scheme SeamRoll \
+            -destination "platform=iOS Simulator,id=$SIM_ID" -parallel-testing-enabled NO \
+            -derivedDataPath DerivedData -resultBundlePath ci-out/SeamRoll.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Verify built iPhone app
+        working-directory: apps/seamroll/ios
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          app = Path("DerivedData/Build/Products/Debug-iphonesimulator/SeamRoll.app")
+          p = plistlib.loads((app/"Info.plist").read_bytes())
+          assert (app/"PrivacyInfo.xcprivacy").is_file()
+          assert all((app/f"chat{i}.png").is_file() for i in range(4))
+          assert p["UIDeviceFamily"] == [1]
+          assert str(p["APP_STORE_ID"]) == "6853164262"
+          assert p["CFBundleIdentifier"] == "com.qunsheng.seamroll"
+          assert "NSPhotoLibraryUsageDescription" not in p
+          assert p["ITSAppUsesNonExemptEncryption"] is False
+          assert p["UISupportedInterfaceOrientations"] == ["UIInterfaceOrientationPortrait"]
+          for lang in "en zh-Hant zh-Hans ja ko de fr es pt-BR it".split():
+              for table in ["Localizable", "InfoPlist"]:
+                  assert (app / (lang+".lproj") / (table+".strings")).is_file()
+          PY
+      - name: Gate test results and screenshots
+        if: always()
+        working-directory: apps/seamroll/ios
+        run: python3 ci_results.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seamroll-ios-screenshots
+          path: apps/seamroll/ios/ci-out/screenshots
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seamroll-ios-results
+          path: |
+            apps/seamroll/ios/ci-out/TC-RESULT-ios.md
+            apps/seamroll/ios/ci-out/SeamRoll.xcresult
+          if-no-files-found: error
