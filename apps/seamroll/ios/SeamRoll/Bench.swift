@@ -125,7 +125,11 @@ struct Bench: View {
                 s.update(next,select:s.selected)
             } label: {
                 VStack(spacing:1) {
-                    Text(s.t(s.roll.horizontal ? "horizontal" : "vertical")+(s.roll.horizontal ? " ↔" : " ↕"))
+                    HStack(spacing:4) {
+                        Text(s.t(s.roll.horizontal ? "horizontal" : "vertical"))
+                        Image(systemName:s.roll.horizontal ? "arrow.left.and.right" : "arrow.up.and.down")
+                            .font(.caption.weight(.semibold)).accessibilityHidden(true)
+                    }
                     Text(s.count).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }.foregroundStyle(.primary).accessibilityIdentifier("direction")
@@ -278,16 +282,20 @@ struct Loupe: View {
                     Text(s.t("normal")).tag(false)
                     Text(s.t("difference")).tag(true)
                 }.pickerStyle(.segmented)
-                ZStack {
-                    Color.black
-                    if let result {
-                        Image(uiImage:result).resizable().interpolation(.none)
-                            .frame(width:result.size.width*2,height:result.size.height*2)
-                    } else { ProgressView() }
-                    Rectangle().fill(laser).frame(width:wide ? 1 : nil,height:wide ? nil : 1)
-                }
-                .frame(height:190).clipShape(.rect(cornerRadius:28))
-                .overlay(RoundedRectangle(cornerRadius:28).stroke(.gray,lineWidth:2))
+                Color.black
+                    .frame(minWidth:0,maxWidth:.infinity).frame(height:190)
+                    .overlay {
+                        // Keep the 2× image out of the card's width calculation.
+                        if let result {
+                            Image(uiImage:result).resizable().interpolation(.none).scaledToFit()
+                                .frame(width:result.size.width*2,height:result.size.height*2)
+                        } else { ProgressView() }
+                    }
+                    .overlay {
+                        Rectangle().fill(laser).frame(width:wide ? 1 : nil,height:wide ? nil : 1)
+                    }
+                    .clipShape(.rect(cornerRadius:28))
+                    .overlay(RoundedRectangle(cornerRadius:28).stroke(.gray,lineWidth:2))
                 control("overlap",\.overlap,s.roll.frames[i+1].length(wide)-1)
                 HStack {
                     ForEach([-10,-1,1,10],id:\.self) { n in
@@ -304,9 +312,12 @@ struct Loupe: View {
                     next.seams.removeValue(forKey:key)
                     s.update(next,select:i)
                 }.buttonStyle(.borderedProminent)
-            }.padding().background(Color(red:0.10,green:0.12,blue:0.16),in:RoundedRectangle(cornerRadius:24))
+            }
+            .padding().frame(minWidth:0,maxWidth:.infinity)
+            .background(Color(red:0.10,green:0.12,blue:0.16),in:RoundedRectangle(cornerRadius:24))
         }
-        .padding(.horizontal,14).environment(\.colorScheme,.dark)
+        .frame(minWidth:0,maxWidth:.infinity)
+        .padding(.horizontal,16).environment(\.colorScheme,.dark)
         .task {
             let frames = [s.roll.frames[i],s.roll.frames[i+1]]
             do { pair = try await Task.detached { try frames.map(Disk.load) }.value }

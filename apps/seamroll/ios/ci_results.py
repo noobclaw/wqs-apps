@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 expected = """en-01-stage-light en-02-stage-dark en-03-loupe en-04-paywall en-05-settings
-en-06-share-card zh-Hant-stage ja-stage de-stage de-2.0x-large""".split()
+en-06-share-card zh-Hant-stage ja-stage de-stage de-large-text""".split()
 out = Path("ci-out")
 result = out / "SeamRoll.xcresult"
 captures = out / "screenshots"

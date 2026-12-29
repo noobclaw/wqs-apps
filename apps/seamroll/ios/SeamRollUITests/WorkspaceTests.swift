@@ -60,7 +60,7 @@ final class WorkspaceTests: XCTestCase {
         app.launchArguments = ["-language","de","-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout:15))
-        shot("de-2.0x-large")
+        shot("de-large-text")
     }
     func testFreeCard() {
         tap("card")
