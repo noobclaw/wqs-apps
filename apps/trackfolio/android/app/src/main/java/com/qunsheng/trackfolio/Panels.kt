@@ -187,10 +187,11 @@ private fun Settings(s: Studio,activity: MainActivity) {
     Row(Modifier.fillMaxWidth().clickable { s.page=Page.Share },verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         val context=LocalContext.current
-        val thumb by produceState<ImageBitmap?>(null,s.stats,s.language,s.imperial) {
-            val a=s.stats ?: return@produceState
+        var thumb by remember { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(s.stats, s.language, s.imperial) {
+            val a=s.stats ?: return@LaunchedEffect
             val units=s.unit
-            value=withContext(Dispatchers.IO) {
+            thumb = withContext(Dispatchers.IO) {
                 runCatching {
                     val preview=renderCard(context,a,units)
                     val options=BitmapFactory.Options().apply { inSampleSize=4 }
