@@ -1,5 +1,6 @@
 """Pure standard library. Check release inputs without requiring a mobile SDK."""
 from pathlib import Path
+import argparse
 import json
 import plistlib
 import re
@@ -11,6 +12,9 @@ ios=root/"ios/TileGrid"
 android=root/"android/app/src/main"
 res=android/"res"
 app="com.qunsheng.tilegrid"
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--merged-manifests", type=Path, nargs="+", default=[])
+args=parser.parse_args()
 languages="en zh-Hant zh-Hans ja ko de fr es pt-BR it".split()
 rows=[row.split("|") for row in (root/"scripts/strings.txt").read_text().splitlines()]
 assert all(len(row)==11 and all(row) for row in rows)
@@ -33,14 +37,35 @@ for i,lang in enumerate(languages,1):
     assert len(strings)==len(rows)
 print(f"PASS  {len(rows)} keys × 10 languages × 2 platforms, localized add-only purpose strings")
 
-manifest=ET.parse(android/"AndroidManifest.xml").getroot()
 ns="{http://schemas.android.com/apk/res/android}"
 tools="{http://schemas.android.com/tools}"
-permissions=[e.get(ns+"name") for e in manifest if e.tag.startswith("uses-permission") and e.get(tools+"node")!="removeAll"]
-assert permissions==["com.android.vending.BILLING"]
-application=manifest.find("application")
-assert all(application.get(ns+k)=="false" for k in ("allowBackup","usesCleartextTraffic"))
-assert application.find("activity").get(ns+"screenOrientation")=="portrait"
+billing="com.android.vending.BILLING"
+allowed={billing, app+".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+
+def check_manifest(path, *, overlay=False, merged=False):
+    manifest=ET.parse(path).getroot()
+    permissions=[e for e in manifest if e.tag.startswith("uses-permission")]
+    if overlay:
+        marker=manifest.find(f"uses-permission[@{tools}node='removeAll']")
+        assert marker is not None and ns+"name" not in marker.attrib, path
+        permissions.remove(marker)
+    actual={e.get(ns+"name") for e in permissions}
+    assert actual <= allowed, (path, actual-allowed)
+    assert manifest.find(f"uses-permission[@{ns}name='{billing}']") is not None, path
+    if overlay:
+        return
+    application=manifest.find("application")
+    assert all(application.get(ns+k)=="false" for k in ("allowBackup","usesCleartextTraffic")), path
+    if merged:
+        assert manifest.get("package")==app, path
+    else:
+        assert application.find("activity").get(ns+"screenOrientation")=="portrait", path
+
+check_manifest(android/"AndroidManifest.xml")
+check_manifest(android.parent/"offline.xml", overlay=True)
+for path in args.merged_manifests:
+    check_manifest(path, merged=True)
+    print(f"PASS  merged application ID, permissions and privacy settings in {path}")
 project=(root/"ios/project.yml").read_text()
 for item in [app,"6853163887","32LC7XDUPD",'TARGETED_DEVICE_FAMILY: "1"',"ITSAppUsesNonExemptEncryption: false","[UIInterfaceOrientationPortrait]"]:
     assert item in project,item
@@ -52,6 +77,7 @@ product,=config["products"]
 assert product["type"]=="NonConsumable" and product["productID"]==app+".pro_unlock"
 assert float(product["displayPrice"])==1299/100
 gradle=(root/"android/app/build.gradle.kts").read_text()
+assert 'listOf("debug", "release")' in gradle and 'sourceSets[variant].manifest.srcFile("src/offline.xml")' in gradle
 for item in [app,"prepareRobolectricSdks","billing-ktx:7.1.1","review:2.0.2","4.14.1","8.7.3","2.0.21","2024.12.01"]:
     assert item in gradle,item
 for folder,ext,checks in [
@@ -80,7 +106,11 @@ print("PASS  approved iOS master, 25 launcher PNGs, 4 adaptive icons")
 ci=root.parents[1]/".github/workflows"
 for kind in ("android-ci","ios-ci","testflight"):
     yml=(ci/f"tilegrid-{kind}.yml").read_text()
-    assert "icon-option-a.png" in yml and app in yml
+    assert "icon-option-a.png" in yml
+    if kind=="android-ci":
+        assert "verify.py --merged-manifests" in yml and "for variant in debug release" in yml
+    else:
+        assert app in yml
     if kind=="testflight":
         assert "grep -Fq 'UPLOAD SUCCEEDED' upload.log" in yml and "APP_STORE_ID=6853163887" in yml
 print("PASS  workflow inputs")

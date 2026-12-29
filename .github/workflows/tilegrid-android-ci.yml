@@ -41,23 +41,14 @@ jobs:
           set -euo pipefail
           root=apps/tilegrid/android/app/build/intermediates
           mkdir -p ci-out
+          merged=()
           for variant in debug release; do
-            manifest=$(find "$root" -ipath "*/merged_manifest*/$variant/*/AndroidManifest.xml" | sort | head -n1)
-            test -s "$manifest"
-            cp "$manifest" "ci-out/AndroidManifest-$variant.xml"
-            python3 - "$manifest" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          root = ET.parse(sys.argv[1]).getroot()
-          app = "com.qunsheng.tilegrid"
-          assert root.get("package") == app
-          android = "{http://schemas.android.com/apk/res/android}"
-          assert root.find("application").get(android + "allowBackup") == "false"
-          actual = {tag.get(android + "name") for tag in root if tag.tag.startswith("uses-permission")}
-          assert actual == {"com.android.vending.BILLING"}, actual
-          assert root.find("application").get(android+"usesCleartextTraffic") == "false"
-          PY
+            manifests=("$root"/merged_manifest*/"$variant"/*/AndroidManifest.xml)
+            test -s "${manifests[0]}"
+            cp "${manifests[0]}" "ci-out/AndroidManifest-$variant.xml"
+            merged+=("${manifests[@]}")
           done
+          python3 apps/tilegrid/scripts/verify.py --merged-manifests "${merged[@]}"
       - name: Summarize JUnit results
         if: always()
         run: |

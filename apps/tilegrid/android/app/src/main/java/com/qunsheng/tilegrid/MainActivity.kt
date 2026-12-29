@@ -6,6 +6,8 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -302,11 +304,11 @@ class MainActivity:ComponentActivity() {
     Column(Modifier.background(cobalt.copy(alpha=0.1f),CircleShape),horizontalAlignment=Alignment.CenterHorizontally) {
         Arrow(Icons.Default.KeyboardArrowUp,"up",0,1)
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Arrow(Icons.Default.KeyboardArrowLeft,"left",-1,0)
+            Arrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"left",-1,0)
             Box(Modifier.sizeIn(minWidth=52.dp,minHeight=52.dp).background(cobalt,CircleShape).clickable { coarse=!coarse },contentAlignment=Alignment.Center) {
                 Text("±"+dim(step),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)
             }
-            Arrow(Icons.Default.KeyboardArrowRight,"right",1,0)
+            Arrow(Icons.AutoMirrored.Filled.KeyboardArrowRight,"right",1,0)
         }
         Arrow(Icons.Default.KeyboardArrowDown,"down",0,-1)
     }

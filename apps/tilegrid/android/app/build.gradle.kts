@@ -16,6 +16,10 @@ android {
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Apply the offline permission policy above the main and library manifests.
+    for (variant in listOf("debug", "release")) {
+        sourceSets[variant].manifest.srcFile("src/offline.xml")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

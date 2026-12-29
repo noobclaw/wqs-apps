@@ -75,9 +75,10 @@ import java.util.UUID
 @Composable fun Studio.Dimensions() {
     val t=words
     Choices(listOf("tile","grout","room"),page) { page=it }
-    val preview by produceState<Plan?>(null,draft) {
-        val d=draft
-        value=if(d.valid) withContext(Dispatchers.Default) { Geometry.compute(d) } else null
+    val room=draft
+    var preview by remember(room) { mutableStateOf<Plan?>(null) }
+    LaunchedEffect(room) {
+        if(room.valid) preview=withContext(Dispatchers.Default) { Geometry.compute(room) }
     }
     Paper {
         when(page) {
@@ -265,10 +266,14 @@ import java.util.UUID
 @Composable fun Studio.Share() {
     val t=words
     var hide by remember { mutableStateOf(true) }
-    val image by key(hide) {
-        produceState<android.graphics.Bitmap?>(null,hide) {
-            val hidden=hide; val room=r; val u=unit; val paid=store.pro
-            value=withContext(Dispatchers.Default) { Drawing.card(Geometry.compute(room),t,u,hidden,paid) }
+    val hidden=hide
+    val room=r
+    val u=unit
+    val paid=store.pro
+    var image by remember(hidden,room,t,u,paid) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(hidden,room,t,u,paid) {
+        image=withContext(Dispatchers.Default) {
+            Drawing.card(Geometry.compute(room),t,u,hidden,paid)
         }
     }
     image?.let { Image(it.asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(0.8f)) } ?: CircularProgressIndicator()
@@ -281,9 +286,10 @@ import java.util.UUID
 }
 @Composable fun Studio.Paywall() {
     val t=words
-    val hero by produceState<Plan?>(null) {
+    var hero by remember { mutableStateOf<Plan?>(null) }
+    LaunchedEffect(Unit) {
         store.refresh()
-        value=withContext(Dispatchers.Default) { Geometry.compute(demos[0]) }
+        hero=withContext(Dispatchers.Default) { Geometry.compute(demos[0]) }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
