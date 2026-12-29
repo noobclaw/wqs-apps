@@ -10,6 +10,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -264,7 +265,7 @@ private fun Paywall(s: Studio,activity: MainActivity) {
                 }
             }
             Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                val icons=listOf(Icons.Outlined.Layers,Icons.Outlined.ShowChart,Icons.Outlined.Crop)
+                val icons=listOf(Icons.Outlined.Layers,Icons.AutoMirrored.Outlined.ShowChart,Icons.Outlined.Crop)
                 listOf(R.string.unlimited,R.string.analytics,R.string.editor).forEachIndexed { i,key ->
                     Column(Modifier.weight(1f).background((if (i==1) amber else pine).copy(alpha=.13f),RoundedCornerShape(18.dp))
                         .heightIn(min=116.dp).padding(7.dp),horizontalAlignment=Alignment.CenterHorizontally,

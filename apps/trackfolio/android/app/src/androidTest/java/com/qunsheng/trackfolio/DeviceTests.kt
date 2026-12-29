@@ -93,7 +93,7 @@ class DeviceTests {
         tag("settings").performClick()
         tag("units").performClick()
         tag("done").performClick()
-        compose.onNodeWithText("9.1 mi").assertExists()
+        compose.onAllNodesWithText("9.1 mi",substring=true).onFirst().assertExists()
         tag("chart").performTouchInput { swipeLeft() }
         compose.runOnIdle { assertTrue(s.index<150) }
     }

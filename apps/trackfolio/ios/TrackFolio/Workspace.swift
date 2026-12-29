@@ -47,6 +47,7 @@ struct Workspace: View {
     @GestureState private var drag: CGSize = .zero
     @GestureState private var lift: CGFloat = 0
     private var dark: Bool { scheme == .dark }
+    private var glassInk: Color { dark ? .white : .primary }
     private func fit() { zoom = 1; pan = .zero }
     var body: some View {
         Group {
@@ -136,14 +137,14 @@ struct Workspace: View {
                                 .system(.caption, design: .monospaced)
                             ).monospacedDigit().fixedSize()
                             Image(systemName: "chevron.down").font(.caption)
-                        }.padding(.horizontal, 14).frame(minHeight: 46).background(
+                        }.foregroundStyle(glassInk).padding(.horizontal, 14).frame(minHeight: 46).background(
                             .ultraThinMaterial, in: Capsule())
                     }.accessibilityIdentifier("library")
                     Spacer(minLength: 5)
                     rail
                 }
                 Spacer()
-            }.padding(.horizontal, 12).padding(.top, 9).foregroundStyle(.primary)
+            }.padding(.horizontal, 12).padding(.top, 9)
             Inspector(a: a, handle: AnyView(handle(heights)))
                 .frame(height: height, alignment: .top).clipped()
                 .background(
@@ -189,10 +190,10 @@ struct Workspace: View {
     private func control(_ icon: String, _ key: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.title3).symbolRenderingMode(.multicolor)
+                Image(systemName: icon).font(.title3).symbolRenderingMode(dark ? .monochrome : .multicolor)
                 Text(verbatim: s.l(key)).font(.system(size: 10, weight: .semibold)).lineLimit(2)
                     .minimumScaleFactor(0.73)
-            }.frame(width: 62, height: 52).contentShape(Rectangle())
+            }.foregroundStyle(glassInk).frame(width: 62, height: 52).contentShape(Rectangle())
         }.accessibilityIdentifier(key)
     }
     private func legend(_ a: Analysis) -> some View {
@@ -208,8 +209,8 @@ struct Workspace: View {
             )
             .frame(width: 55, height: 6)
             Text(verbatim: labels[1])
-        }.font(.system(size: 10, weight: .bold, design: .monospaced)).padding(9).background(
-            .regularMaterial, in: Capsule())
+        }.font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(glassInk).padding(9).background(.regularMaterial, in: Capsule())
     }
 }
 

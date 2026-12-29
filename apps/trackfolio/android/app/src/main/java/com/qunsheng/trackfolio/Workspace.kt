@@ -104,6 +104,7 @@ private fun Stage(s: Studio,a: Analysis,dark: Boolean) {
     fun fit() { zoom=1f; offset=Offset.Zero }
     LaunchedEffect(s.focus) { if (s.focus>=0) fit() }
     val glass=MaterialTheme.colorScheme.surface.copy(alpha=.92f)
+    val glassInk=if (dark) Color(0xFFF2F6F3) else MaterialTheme.colorScheme.onSurface
     val relief=painterResource(if (dark) R.drawable.night else R.drawable.paper)
     Image(relief,null,Modifier.fillMaxSize().graphicsLayer {
         scaleX=1.12f+(zoom-.6f)*.13f
@@ -145,14 +146,14 @@ private fun Stage(s: Studio,a: Analysis,dark: Boolean) {
             }
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom=19.dp).background(glass,CircleShape).padding(8.dp),
                 verticalAlignment=Alignment.CenterVertically) {
-                Text(labels.first,fontSize=10.sp,fontFamily=mono)
+                Text(labels.first,color=glassInk,fontSize=10.sp,fontFamily=mono)
                 Box(Modifier.padding(horizontal=6.dp).size(54.dp,6.dp).background(Brush.horizontalGradient(listOf(Color.Cyan,pine,Color.Yellow,amber,Color.Red))))
-                Text(labels.second,fontSize=10.sp,fontFamily=mono)
+                Text(labels.second,color=glassInk,fontSize=10.sp,fontFamily=mono)
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp,8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Surface(onClick={ s.page=Page.Library },modifier=Modifier.weight(1f).testTag("library"),
-                shape=RoundedCornerShape(26.dp),color=glass,shadowElevation=5.dp) {
+                shape=RoundedCornerShape(26.dp),color=glass,contentColor=glassInk,shadowElevation=5.dp) {
                 Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
                     if (screenDensity.fontScale>1.3f) {
                         Column(Modifier.weight(1f)) {
@@ -167,13 +168,14 @@ private fun Stage(s: Studio,a: Analysis,dark: Boolean) {
                     Icon(Icons.Outlined.ExpandMore,null,Modifier.size(18.dp))
                 }
             }
-            Surface(shape=RoundedCornerShape(32.dp),color=glass,shadowElevation=5.dp) {
+            Surface(shape=RoundedCornerShape(32.dp),color=glass,contentColor=glassInk,shadowElevation=5.dp) {
+                val iconInk=if (dark) glassInk else MaterialTheme.colorScheme.primary
                 Column(Modifier.width(if (screenDensity.fontScale>1.3f) 92.dp else 72.dp).padding(vertical=6.dp)) {
-                    Rail(Icons.Outlined.Add,R.string.add_file,"import") { s.choose(false) }
-                    Rail(Icons.Outlined.Palette,modes[s.mode],"mode") { s.mode=(s.mode+1)%3 }
-                    Rail(Icons.Outlined.CenterFocusStrong,R.string.fit,"fit") { fit() }
-                    Rail(Icons.Outlined.IosShare,R.string.card,"card") { s.page=Page.Share }
-                    Rail(Icons.Outlined.Settings,R.string.settings,"settings") { s.page=Page.Settings }
+                    Rail(Icons.Outlined.Add,R.string.add_file,"import",iconInk) { s.choose(false) }
+                    Rail(Icons.Outlined.Palette,modes[s.mode],"mode",if (dark) glassInk else amber) { s.mode=(s.mode+1)%3 }
+                    Rail(Icons.Outlined.CenterFocusStrong,R.string.fit,"fit",iconInk) { fit() }
+                    Rail(Icons.Outlined.IosShare,R.string.card,"card",iconInk) { s.page=Page.Share }
+                    Rail(Icons.Outlined.Settings,R.string.settings,"settings",iconInk) { s.page=Page.Settings }
                 }
             }
         }
@@ -195,10 +197,10 @@ private fun Stage(s: Studio,a: Analysis,dark: Boolean) {
     }
 }
 @Composable
-private fun Rail(icon: ImageVector,key: Int,tag: String,action: ()->Unit) {
+private fun Rail(icon: ImageVector,key: Int,tag: String,tint: Color,action: ()->Unit) {
     Column(Modifier.testTag(tag).clickable(onClick=action).fillMaxWidth().heightIn(min=51.dp).padding(3.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-        Icon(icon,null,Modifier.size(22.dp),tint=if (tag=="mode") amber else MaterialTheme.colorScheme.primary)
+        Icon(icon,null,Modifier.size(22.dp),tint=tint)
         Text(tr(key),fontSize=10.sp,lineHeight=11.sp,textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
     }
 }

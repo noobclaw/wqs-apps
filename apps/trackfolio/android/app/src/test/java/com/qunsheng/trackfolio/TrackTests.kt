@@ -130,8 +130,9 @@ class TrackTests {
         for (kml in listOf(true,false)) {
             val result=RouteReader.parse(reversed.export(kml))
             assertEquals(reversed.points,result.points)
-            assertEquals("<ridge>",result.marks.first().note)
-            assertEquals("B & C",result.marks.first().name)
+            // The edited waypoint belongs to the first split, so it isn't first after reversal.
+            assertEquals("<ridge>",result.marks.single { it.name=="B & C" }.note)
+            assertEquals(reversed.marks.map { it.name to it.note },result.marks.map { it.name to it.note })
         }
         marks.removeAt(marks.lastIndex)
         assertEquals(edited.marks,marks)
