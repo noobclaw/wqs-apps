@@ -182,8 +182,9 @@ private fun RowScope.Tool(key: String,icon: ImageVector,selected: Boolean = fals
 @Composable
 fun Preview(frame: Frame,side: Int,modifier: Modifier) {
     val s = LocalStudio.current
-    val image by produceState<Bitmap?>(null,frame,side) {
-        value = withContext(Dispatchers.IO) {
+    var image by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(frame,side) {
+        image = withContext(Dispatchers.IO) {
             runCatching { s.disk.decode(frame,side).apply { mosaic(frame.bars) } }.getOrNull()
         }
     }
@@ -258,14 +259,16 @@ private fun Loupe(i: Int) {
     val r = s.roll
     val j = r[i]
     var diff by remember { mutableStateOf(true) }
-    val images by produceState<Pair<Bitmap,Bitmap>?>(null,i) {
+    var images by remember { mutableStateOf<Pair<Bitmap,Bitmap>?>(null) }
+    LaunchedEffect(i) {
         try {
-            value = withContext(Dispatchers.IO) { s.disk.load(r.frames[i]) to s.disk.load(r.frames[i+1]) }
+            images = withContext(Dispatchers.IO) { s.disk.load(r.frames[i]) to s.disk.load(r.frames[i+1]) }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { s.seam=null; s.message="failure" }
     }
-    val preview by produceState<Bitmap?>(null,j,diff,images) {
-        images?.let { value = withContext(Dispatchers.Default) { ghost(it.first,it.second,j,r.horizontal,diff) } }
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(j,diff,images) {
+        images?.let { preview = withContext(Dispatchers.Default) { ghost(it.first,it.second,j,r.horizontal,diff) } }
     }
     fun edit(next: Seam) { s.edit(r.edit(i,next.copy(auto=false))) }
     BackHandler { s.seam=null }
