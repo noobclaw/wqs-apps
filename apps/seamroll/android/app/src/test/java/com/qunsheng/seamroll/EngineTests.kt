@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.*
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.Purchase
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -173,6 +175,19 @@ class EngineTests {
             }
             assertEquals(-1,data.read())
         }
+    }
+    @Test fun annualSubscriptionRequiresPurchaseAndAcknowledgement() {
+        assertEquals(BillingClient.ProductType.SUBS,Store.type)
+        assertEquals("com.qunsheng.seamroll.pro_yearly",Store.sku)
+        val products = listOf(Store.sku)
+        val purchased = Purchase.PurchaseState.PURCHASED
+        val ok = BillingClient.BillingResponseCode.OK
+        assertFalse(Store.grantsPro(products,Purchase.PurchaseState.PENDING,true,ok))
+        assertFalse(Store.grantsPro(listOf("unrelated"),purchased,true))
+        assertFalse(Store.grantsPro(products,purchased,false))
+        assertFalse(Store.grantsPro(products,purchased,false,BillingClient.BillingResponseCode.ERROR))
+        assertTrue(Store.grantsPro(products,purchased,false,ok))
+        assertTrue(Store.grantsPro(products,purchased,true))
     }
     @Test fun quotaAndClock() {
         val day = 86400000L

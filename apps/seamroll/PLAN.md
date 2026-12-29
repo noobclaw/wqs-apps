@@ -4,7 +4,8 @@
 - **Primary Locale**: `en-US` (10-language full in-app parity: `en`, `zh-Hant`, `zh-Hans`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `it`; 14-language ASC ASO)
 - **Apple Account / Repo / Isolation**: `AppleID-2` (`qunsheng wang`, Team `32LC7XDUPD`) · `noobclaw/wqs-apps@app/seamroll`
 - **Bundle ID / Application ID**: `com.qunsheng.seamroll`
-- **IAP Product ID / Price**: `com.qunsheng.seamroll.pro_unlock` · `$9.99` One-Time Non-Consumable (Free Download -> 3 clean full-resolution watermark-free stitched exports free [bundled demo sequences exempt!] -> `$9.99` Lifetime Unlock for unlimited vertical & horizontal stitching, 50+ frame streaming export, multi-page PDF export, and privacy blur strips; zero subscriptions, zero ads)
+- **Billing decision** — On 2026-12-29 the user chose an annual auto-renewable subscription for SeamRoll Pro at `$9.99/year` (US), product ID `com.qunsheng.seamroll.pro_yearly` on both platforms.
+- **Free tier** — Three full-resolution, watermark-free stitched exports of user screenshots. Bundled demos (`isSample == true`) and Share Cards remain free and do not consume the quota. Active subscribers get unlimited stitched exports. No ads.
 - **Privacy Policy URL**: `https://bigpump.cc/privacy/` (100% offline, ZERO `INTERNET` permission in Android merged release manifest)
 - **Support Email**: `lineascription@gmail.com`
 
@@ -34,8 +35,11 @@ From Round 12 blind audit (`research/round-12-2026-12-27-mac2-battle.md`, 609 sc
     - Circular/wide **2× Magnified Ghost-Overlap Diff View** (`Normal` vs `Difference` overlay so exact pixel alignment snaps visually to pure black!).
     - Tactile **Overlap Slider + `−10 / −1 / +1 / +10 px` Precision Nudge Buttons + `Auto Re-Match` + `Crop Top / Bottom` sliders**.
   - **Bottom Collapsible Filmstrip Dock**: Horizontal strip of numbered frame tiles (`01`, `02`, `03`...) with move `←` / `→` & remove actions, plus compact bottom utility icons (`Auto-Strip Bars`, `Privacy Blur Bar`, `Share Card`, `Settings ⚙`).
-- **Settings Sheet**: Clean **native `List(.insetGrouped)` / Android grouped sections** — Row 1: **Language** (instant 10-language switch), Row 2: **Privacy Policy** (`https://bigpump.cc/privacy/`), Row 3: **Default Export Format** (`Lossless PNG` / `High-Quality JPEG` / `Multi-Page PDF`), Row 4: **Auto-Crop Status & Home Bars** toggle, Row 5: **Rate SeamRoll** (direct store write-review URL / `market://`), Row 6: **Pro Unlock** row.
-- **Paywall**: **Editorial Split-Header Paywall** — stitched panorama strip visual hero at top -> compact 2×2 benefit grid -> sticky bottom unlock dock showing live StoreKit 2 / Play Billing price (`ProgressView` while loading, Retry on nil, NEVER hardcoded `$9.99`), `Restore Purchases`, and `Privacy Policy`.
+- **Settings** — Keep the language picker first, with export defaults, auto-crop and rating controls. Show the annual plan, store price when available, renewal terms and Manage Subscription. Use the native App Store subscription sheet with an [account fallback](https://apps.apple.com/account/subscriptions) or [Google Play subscriptions](https://play.google.com/store/account/subscriptions).
+- **Paywall** — Show the localized annual title, panorama and benefits, live store price per year, subscription button, and Restore Purchases. Show a spinner during lookup and Retry when the price is unavailable. Keep the disclosure and controls scrollable at larger text sizes.
+- **Disclosures** — In all ten languages, show annual automatic renewal, the 24-hour cancellation deadline before the current period ends, and how to manage or cancel in account settings. Provide tappable [Privacy Policy](https://bigpump.cc/privacy/) and [Terms of Use](https://www.apple.com/legal/internet-services/itunes/dev/stdeula/) links in Settings and on the paywall.
+- **StoreKit 2** — Use the SeamRoll Pro group with a `RecurringSubscription` of period `P1Y`. Only verified, unrevoked matching entitlements with no expiration or an expiration strictly after the current time qualify. Refresh on updates and foreground entry. Finish verified transactions and report the outcome of explicit restores.
+- **Play Billing 7** — Query `SUBS` on resume and paywall entry. Use the first offer’s final recurring annual phase and pass that offer’s token to checkout. Grant access only for an acknowledged purchase or after acknowledgement succeeds. A successful empty snapshot removes access.
 
 ---
 

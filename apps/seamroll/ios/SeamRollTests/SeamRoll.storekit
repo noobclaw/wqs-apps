@@ -1,16 +1,88 @@
 {
   "identifier": "4F78E424-A8E7-41C4-B469-2033137D3CA0",
   "nonRenewingSubscriptions": [],
-  "products": [{
-    "displayPrice":"9.99",
-    "familyShareable":false,
-    "internalID":"6853164262",
-    "localizations":[{"description":"Unlimited exports with a single purchase.","displayName":"SeamRoll Pro","locale":"en_US"}],
-    "productID":"com.qunsheng.seamroll.pro_unlock",
-    "referenceName":"SeamRoll Pro",
-    "type":"NonConsumable"
-  }],
-  "settings":{"_storefront":"USA","_locale":"en_US"},
-  "subscriptionGroups":[],
-  "version":{"major":3,"minor":0}
+  "products": [],
+  "settings": {
+    "_storefront": "USA",
+    "_locale": "en_US"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21451903",
+      "localizations": [],
+      "name": "SeamRoll Pro",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "9.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6853164262",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Unlimited stitched exports",
+              "displayName": "SeamRoll Pro Annual",
+              "locale": "en_US"
+            },
+            {
+              "description": "不限次數匯出拼接圖片",
+              "displayName": "SeamRoll Pro 年度訂閱",
+              "locale": "zh_TW"
+            },
+            {
+              "description": "无限次导出拼接图片",
+              "displayName": "SeamRoll Pro 年度订阅",
+              "locale": "zh_CN"
+            },
+            {
+              "description": "結合画像の書き出し回数が無制限",
+              "displayName": "SeamRoll Pro 年間プラン",
+              "locale": "ja_JP"
+            },
+            {
+              "description": "이어 붙인 이미지 무제한 내보내기",
+              "displayName": "SeamRoll Pro 연간 구독",
+              "locale": "ko_KR"
+            },
+            {
+              "description": "Unbegrenzt Bildmontagen exportieren",
+              "displayName": "SeamRoll Pro Jahresabo",
+              "locale": "de_DE"
+            },
+            {
+              "description": "Exports illimités d’images assemblées",
+              "displayName": "SeamRoll Pro annuel",
+              "locale": "fr_FR"
+            },
+            {
+              "description": "Exportaciones ilimitadas de capturas unidas",
+              "displayName": "SeamRoll Pro anual",
+              "locale": "es_ES"
+            },
+            {
+              "description": "Exportações ilimitadas de capturas unidas",
+              "displayName": "SeamRoll Pro anual",
+              "locale": "pt_BR"
+            },
+            {
+              "description": "Esportazioni illimitate di immagini unite",
+              "displayName": "SeamRoll Pro annuale",
+              "locale": "it_IT"
+            }
+          ],
+          "productID": "com.qunsheng.seamroll.pro_yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "SeamRoll Pro Annual",
+          "subscriptionGroupID": "21451903",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
 }

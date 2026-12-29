@@ -3,6 +3,20 @@ import CoreGraphics
 import CryptoKit
 
 func check(_ condition: Bool) { precondition(condition) }
+let now = Date(timeIntervalSince1970:1700000000)
+var usage = Usage(first:now)
+for _ in 0..<3 {
+    check(usage.allowed(false,false))
+    _ = usage.completed(false,at:now)
+}
+for offset in [-1.0,0.0,1.0] {
+    let pro = Store.grantsPro(productID:Store.productID,revocationDate:nil,expirationDate:now+offset,now:now)
+    check(usage.allowed(false,pro) == (offset > 0))
+    check(usage.allowed(true,pro))
+    _ = usage.completed(true,at:now)
+    check(usage.exports == 3)
+}
+print("Annual entitlement expiry, fourth export and demo exemption verified")
 let dir = URL(fileURLWithPath:".build")
 for name in ["chat","log","wide"] {
     func load(_ frame: Frame) throws -> Raster { try Raster(URL(fileURLWithPath:"shared/"+frame.id+".png")) }

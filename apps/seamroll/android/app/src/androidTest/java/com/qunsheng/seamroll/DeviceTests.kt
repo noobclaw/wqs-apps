@@ -66,9 +66,17 @@ class DeviceTests {
     @Test fun settingsAndPaywall() {
         tap("settings")
         ready("language")
+        node("manage").assertHasClickAction()
+        node("terms").assertHasClickAction()
+        node("privacy").assertHasClickAction()
         shot("settings")
         tap("unlock")
         ready("retry")
+        rule.onNodeWithText("SeamRoll Pro Annual").assertExists()
+        rule.onNodeWithText("24 hours",substring=true).assertExists()
+        rule.onNodeWithText("Privacy Policy").assertHasClickAction()
+        rule.onNodeWithText("Terms of Use").assertHasClickAction()
+        rule.onNodeWithText("Subscribe").assertDoesNotExist()
         shot("paywall")
         tap("retry")
         ready("retry")
@@ -90,7 +98,7 @@ class DeviceTests {
         ready("language")
         shot("settings-de-2.0x-large")
     }
-    @Test fun fourthExportRequiresUnlock() {
+    @Test fun fourthExportRequiresSubscription() {
         rule.runOnIdle {
             val original = studio.roll
             val usage = studio.usage

@@ -57,6 +57,23 @@ struct Panels: View {
     var policyLink: some View {
         Button(s.t("privacy")) { privacy = true }
     }
+    var termsLink: some View {
+        Link(s.t("terms"),destination:URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+    }
+    private func annualPrice(_ product: Product) -> String {
+        s.t("yearPrice").replacingOccurrences(of:"{price}",with:product.displayPrice)
+    }
+    @MainActor private func manageSubscription() async {
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where:{ $0.activationState == .foregroundActive }) {
+            do {
+                try await AppStore.showManageSubscriptions(in:scene)
+                await store.refresh()
+                return
+            } catch { /* Open the account page below. */ }
+        }
+        open(URL(string:"https://apps.apple.com/account/subscriptions")!)
+    }
     var settings: some View {
         List {
             Section {
@@ -64,6 +81,7 @@ struct Panels: View {
                     ForEach(languages.indices,id:\.self) { i in Text(languageNames[i]).tag(languages[i]) }
                 }.pickerStyle(.navigationLink).accessibilityIdentifier("language")
                 policyLink
+                termsLink
             }
             Section {
                 Picker(s.t("format"),selection:$s.format) {
@@ -73,9 +91,19 @@ struct Panels: View {
             }
             Section {
                 Button(s.t("rate")) { open(URL(string:"itms-apps://itunes.apple.com/app/id6853164262?action=write-review")!) }
-                Button(s.t(store.pro ? "active" : "unlock")) { s.panel = .paywall }.accessibilityIdentifier("unlock")
             } footer: { Text(s.t("offline")) }
+            Section {
+                Button { s.panel = .paywall } label: {
+                    VStack(alignment:.leading) {
+                        Text(s.t("annual"))
+                        if store.pro { Text(s.t("active")).font(.subheadline) }
+                        if let product = store.product { Text(annualPrice(product)).font(.subheadline) }
+                    }
+                }.accessibilityIdentifier("unlock")
+                Button(s.t("manage")) { Task { await manageSubscription() } }
+            } footer: { Text(s.t("renewal")) }
         }.listStyle(.insetGrouped)
+        .task { if store.product == nil { await store.price() } }
     }
     var exports: some View {
         List {
@@ -166,53 +194,59 @@ struct Panels: View {
     var paywall: some View {
         VStack(alignment:.leading,spacing:8) {
             HStack {
-                Text("SEAMROLL   /   PRO").font(.headline.monospaced()).foregroundStyle(laser)
+                Text(s.t("annual")).font(.headline).foregroundStyle(laser)
                 Spacer()
                 Button { s.panel = nil } label: { Image(systemName:"xmark.circle.fill").font(.title) }.accessibilityIdentifier("done")
             }.padding(.horizontal)
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
                     Text(s.t("story")).font(.system(.largeTitle,design:.serif,weight:.bold)).padding(.horizontal)
-                    Text(s.t("once")).padding(.horizontal)
                     if let hero = Self.hero {
                         GeometryReader { geo in
-                            Image(uiImage:hero).resizable().scaledToFill().frame(width:geo.size.width,height:210).clipped()
+                            Image(uiImage:hero).resizable().scaledToFill().frame(width:geo.size.width,height:140).clipped()
                                 .overlay { Rectangle().fill(laser).frame(width:2) }
                                 .overlay { Image(systemName:"arrow.left.and.right").padding(8).background(.regularMaterial,in:Circle()) }
-                        }.frame(height:210)
+                        }.frame(height:140)
                     }
-                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:24) {
+                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:14) {
                         ForEach(["unlimited","stream","pdf","blurBars"],id:\.self) { key in
                             VStack(alignment:.leading,spacing:8) {
                                 Image(systemName:["unlimited":"infinity","stream":"film","pdf":"doc","blurBars":"circle.grid.3x3.fill"][key]!).foregroundStyle(laser)
                                 Text(s.t(key)).bold()
                             }.frame(maxWidth:.infinity,alignment:.leading)
                         }
-                    }.padding()
-                }
+                    }.padding(.horizontal)
+                    Divider()
+                    checkout.padding(.horizontal)
+                }.padding(.bottom)
             }
-            Divider()
-            VStack(spacing:12) {
-                if let message = store.message { Text(s.t(message)) }
-                if store.pro { Text(s.t("active")).bold() }
-                else if store.loading { ProgressView() }
-                else if let product = store.product {
-                    Button { Task { await store.buy(product) } } label: {
-                        Text(s.t("unlock")+" · "+product.displayPrice).frame(maxWidth:.infinity).padding(.vertical,8)
-                    }.buttonStyle(.borderedProminent)
-                } else {
-                    Button(s.t("retry")) { Task { await store.price() } }.accessibilityIdentifier("retry")
-                }
-                HStack {
-                    Button(s.t("restore")) { Task { await store.restore() } }.disabled(store.loading)
-                    Spacer()
-                    policyLink
-                }.font(.footnote)
-            }.padding()
         }
         .padding(.top,18)
         .task { store.message = nil; await store.price() }
         .task { await store.refresh() }
+    }
+    private var checkout: some View {
+        VStack(spacing:12) {
+            if let product = store.product {
+                Text(annualPrice(product)).font(.title2.bold())
+            }
+            Text(s.t("renewal")).font(.subheadline).fixedSize(horizontal:false,vertical:true)
+            if let message = store.message { Text(s.t(message)) }
+            if store.pro && store.message != "active" { Text(s.t("active")).bold() }
+            if store.loading { ProgressView() }
+            else if store.product == nil {
+                Button(s.t("retry")) { Task { await store.price() } }.accessibilityIdentifier("retry")
+            } else if !store.pro, let product = store.product {
+                Button { Task { await store.buy(product) } } label: {
+                    Text(s.t("subscribe")).frame(maxWidth:.infinity).padding(.vertical,8)
+                }.buttonStyle(.borderedProminent)
+            }
+            Button(s.t("restore")) { Task { await store.restore() } }.disabled(store.loading)
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:24) { policyLink; termsLink }
+                VStack(spacing:12) { policyLink; termsLink }
+            }.font(.subheadline)
+        }.frame(maxWidth:.infinity)
     }
 }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Portable resource, identity, and offline release checks. No third-party dependencies."""
 import json
+import os
 import plistlib
 import re
 import struct
@@ -13,7 +14,8 @@ ios = root / "ios/SeamRoll"
 android = root / "android/app/src/main"
 workflows = root.parents[1] / ".github/workflows"
 app = "com.qunsheng.seamroll"
-sku = app + ".pro_unlock"
+sku = "com.qunsheng.seamroll.pro_yearly"
+terms = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
 languages = "en zh-Hant zh-Hans ja ko de fr es pt-BR it".split()
 variants = ["", "-b+zh+Hant", "-b+zh+Hans", "-ja", "-ko", "-de", "-fr", "-es", "-pt-rBR", "-it"]
 
@@ -41,6 +43,21 @@ def png(path, size):
         assert len(zlib.decompress(b"".join(compressed))) > size[0]*size[1], path
 
 
+obsolete = re.compile(
+    r"pro[_]unlock|one\s+purchase|yours\s+forever|one[- ]time|no\s+subscription|(?<!\.)\blife(?:time)\b|non[- ]?consumable|"
+    r"一次[买買购購]|永久使用|買い[切き]り|一度の購入|평[생]|einmal(ig| kaufen)|"
+    r"achat\s+unique|un seul achat|pago\s+único|compra\s+única|compra para sempre|compra para siempre|"
+    r"acquisto\s+unico|acquisto per sempre", re.I)
+ignored = {".build", "build", ".gradle", "DerivedData", "design", "ci-out"}
+text_types = {".swift", ".kt", ".strings", ".xml", ".storekit", ".md", ".py", ".sh", ".yml", ".kts"}
+for folder, dirs, files in os.walk(root):
+    dirs[:] = [name for name in dirs if name not in ignored]
+    for name in files:
+        path = Path(folder) / name
+        if path.suffix in text_types and path != Path(__file__).resolve():
+            match = obsolete.search(path.read_text())
+            assert not match, (path, match.group())
+
 base = strings(ios / "en.lproj/Localizable.strings")
 assert len(base) >= 70
 permissions = set()
@@ -48,7 +65,13 @@ for tag, suffix in zip(languages, variants):
     folder = ios / (tag + ".lproj")
     values = strings(folder / "Localizable.strings")
     assert values.keys() == base.keys(), (tag, values.keys() ^ base.keys())
+    assert "SeamRoll Pro" in values["annual"] and values["annual"] != "SeamRoll Pro", tag
+    assert values["yearPrice"].count("{price}") == 1 and "/" in values["yearPrice"], tag
+    assert "24" in values["renewal"] and "once" not in values, tag
+    assert not any(re.search(r"9[.,]99", value) for value in values.values()), tag
     if tag != "en":
+        for key in ("annual", "yearPrice", "renewal", "subscribe", "manage", "terms", "privacy"):
+            assert values[key] != base[key], (tag, key)
         assert sum(values[k] != base[k] for k in base) >= len(base)*.8, tag
     info = strings(folder / "InfoPlist.strings")
     assert info["CFBundleDisplayName"] == "SeamRoll"
@@ -88,9 +111,14 @@ assert not plistlib.loads((ios / "PrivacyInfo.xcprivacy").read_bytes())["NSPriva
 project = (root / "ios/project.yml").read_text()
 for required in ['TARGETED_DEVICE_FAMILY: "1"', 'APP_STORE_ID: "6853164262"', '32LC7XDUPD', 'PRODUCT_BUNDLE_IDENTIFIER: '+app]:
     assert required in project, required
-products = json.loads((root / "ios/SeamRollTests/SeamRoll.storekit").read_text())["products"]
-assert len(products)==1 and products[0]["type"]=="NonConsumable" and products[0]["productID"]==sku
-assert products[0]["displayPrice"] == "9"+"."+"99"
+config = json.loads((root / "ios/SeamRollTests/SeamRoll.storekit").read_text())
+assert not config["products"] and not config["nonRenewingSubscriptions"]
+group, = config["subscriptionGroups"]
+product, = group["subscriptions"]
+assert group["name"] == "SeamRoll Pro" and group["id"] == product["subscriptionGroupID"]
+assert product["type"] == "RecurringSubscription" and product["productID"] == sku
+assert product["recurringSubscriptionPeriod"] == "P1Y" and product["displayPrice"] == "9.99"
+assert len({entry["locale"] for entry in product["localizations"]}) == len(languages)
 gradle = (root / "android/app/build.gradle.kts").read_text()
 assert f'applicationId = "{app}"' in gradle and "prepareRobolectricSdks" in gradle
 manifest = ET.parse(android / "AndroidManifest.xml")
@@ -106,11 +134,31 @@ for folder, ext in ((ios,"*.swift"),(android,"*.kt")):
     source = "\n".join(path.read_text() for path in folder.rglob(ext))
     forbidden = ["URL"+"Session","NSURL"+"Connection","HttpURL"+"Connection","Ok"+"Http","Retro"+"fit","Sock"+"et","java."+"net.","9."+"99"]
     assert not any(item in source for item in forbidden), folder
-    for literal in [sku,"https://bigpump.cc/privacy/","lineascription@gmail.com","displayPrice"]:
+    for literal in [sku,terms,"https://bigpump.cc/privacy/","lineascription@gmail.com","displayPrice"]:
         assert literal in source, literal
     keys = set(re.findall(r'\bt\("([A-Za-z]+)"\)',source))
     assert keys <= base.keys(), keys-base.keys()
     assert not set(re.findall(r'com\.qunsheng\.([a-z]+)',source))-{"seamroll"}
+store = (ios / "Store.swift").read_text()
+for token in ["Transaction.currentEntitlements", "Transaction.updates", "expirationDate", "revocationDate",
+              "await tx.finish()", "AppStore.sync()"]:
+    assert token in store, token
+panels = (ios / "Panels.swift").read_text()
+assert "AppStore.showManageSubscriptions" in panels and "https://apps.apple.com/account/subscriptions" in panels
+for view in (panels.split("var settings:")[1].split("var exports:")[0], panels.split("var checkout:")[1]):
+    assert all(key in view for key in ("termsLink", "policyLink", 's.t("renewal")', "annualPrice("))
+kotlin = android / "java/com/qunsheng/seamroll"
+billing = (kotlin / "Store.kt").read_text()
+for token in ["BillingClient.ProductType.SUBS", "subscriptionOfferDetails", "pricingPhaseList", "formattedPrice",
+              ".setOfferToken(offer.offerToken)", "Handler(Looper.getMainLooper())", "acknowledgePurchase"]:
+    assert token in billing, token
+assert "ProductType."+"INAPP" not in billing
+panels = (kotlin / "Panels.kt").read_text()
+assert "https://play.google.com/store/account/subscriptions" in panels
+for view in (panels.split("fun Settings(")[1].split("fun Bars(")[0], panels.split("fun ColumnScope.Paywall(")[1]):
+    assert all(key in view for key in ("external(activity,s,termsUrl)", "external(activity,s,privacyUrl)",
+                                       's.t("renewal")', "annualPrice("))
+print("Annual StoreKit and Play subscriptions, offer token, management and legal links OK")
 flight = (workflows / "seamroll-testflight.yml").read_text()
 for token in ["grep -Fq 'UPLOAD SUCCEEDED' upload.log","APP_STORE_ID=6853164262",app,"icon-option-a.png"]:
     assert token in flight

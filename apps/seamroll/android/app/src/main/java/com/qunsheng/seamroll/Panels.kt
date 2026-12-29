@@ -22,6 +22,12 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
+private const val privacyUrl = "https://bigpump.cc/privacy/"
+private const val termsUrl = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+private const val manageUrl = "https://play.google.com/store/account/subscriptions"
+
+private fun Studio.annualPrice(price: String) = t("yearPrice").replace("{price}",price)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Panels(activity: Activity,panel: String) {
@@ -38,7 +44,7 @@ fun Panels(activity: Activity,panel: String) {
         BackHandler { close() }
         Column(Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if (panel=="paywall") "SEAMROLL  /  PRO" else s.t(panel),Modifier.weight(1f),
+                Text(s.t(if (panel=="paywall") "annual" else panel),Modifier.weight(1f),
                     fontWeight=FontWeight.Bold,fontSize=21.sp,color=if (panel=="paywall") laser else LocalContentColor.current)
                 TextButton(onClick={close()},modifier=Modifier.testTag("done")) { Text(s.t("done")) }
             }
@@ -48,12 +54,6 @@ fun Panels(activity: Activity,panel: String) {
                 else Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom=18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     when (panel) {
                         "settings" -> Settings(activity)
-                        "privacy" -> {
-                            Text(s.t("offline"),Modifier.padding(16.dp))
-                            Text("https://bigpump.cc/privacy/")
-                            Text("lineascription@gmail.com")
-                            TextButton(onClick={external(activity,s,"https://bigpump.cc/privacy/")}) { Text(s.t("privacy")) }
-                        }
                         "language" -> languages.forEachIndexed { i,lang ->
                             Entry(lang,languageNames[i],if (s.lang==lang) "✓" else "") { s.language(lang); s.panel="settings" }
                         }
@@ -100,7 +100,9 @@ private fun Settings(activity: Activity) {
     Group {
         Entry("language",s.t("language"),languageNames[languages.indexOf(s.lang).coerceAtLeast(0)]) { s.panel="language" }
         HorizontalDivider()
-        Entry("privacy",s.t("privacy")) { s.panel="privacy" }
+        Entry("privacy",s.t("privacy")) { external(activity,s,privacyUrl) }
+        HorizontalDivider()
+        Entry("terms",s.t("terms")) { external(activity,s,termsUrl) }
     }
     Group {
         Entry("format",s.t("format"),s.format.uppercase()) { s.panel="format" }
@@ -113,9 +115,15 @@ private fun Settings(activity: Activity) {
     Group {
         Entry("rate",s.t("rate")) { external(activity,s,"market://details?id=com.qunsheng.seamroll") }
         HorizontalDivider()
-        Entry("unlock",s.t(if (s.store.pro) "active" else "unlock")) { s.panel="paywall" }
+        Entry("unlock",s.t("annual")) { s.panel="paywall" }
+        if (s.store.pro) Text(s.t("active"),Modifier.padding(horizontal=16.dp))
+        s.store.displayPrice?.let { Text(s.annualPrice(it),Modifier.padding(horizontal=16.dp)) }
+        HorizontalDivider()
+        Entry("manage",s.t("manage")) { external(activity,s,manageUrl) }
     }
+    Text(s.t("renewal"),Modifier.padding(horizontal=12.dp),fontSize=14.sp)
     Text(s.t("offline"),Modifier.padding(12.dp),fontSize=13.sp)
+    TextButton(onClick={external(activity,s,"mailto:lineascription@gmail.com")}) { Text(s.t("feedback")) }
 }
 
 @Composable
@@ -168,11 +176,10 @@ private fun ColumnScope.Paywall(activity: Activity) {
     LaunchedEffect(Unit) { store.message=null; store.refresh() }
     Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())) {
         Text(s.t("story"),fontSize=34.sp,lineHeight=38.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Serif)
-        Text(s.t("once"),Modifier.padding(vertical=10.dp))
         val hero by produceState<Bitmap?>(null) {
             value = withContext(Dispatchers.IO) { s.app.assets.open("hero.png").use { BitmapFactory.decodeStream(it) } }
         }
-        Box(Modifier.fillMaxWidth().height(190.dp),Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(top=10.dp).height(140.dp),Alignment.Center) {
             hero?.let { Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop) }
             Box(Modifier.fillMaxHeight().width(2.dp).background(laser))
             Icon(Icons.Default.SwapHoriz,null,Modifier.background(Color.White,CircleShape).padding(6.dp),tint=laser)
@@ -185,18 +192,24 @@ private fun ColumnScope.Paywall(activity: Activity) {
                 Text(s.t(names[index]),fontWeight=FontWeight.Bold)
             }
         }
-    }
-    HorizontalDivider()
-    store.message?.let { Text(s.t(it)) }
-    val price = store.displayPrice
-    when {
-        store.pro -> Text(s.t("active"))
-        store.loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-        price==null -> Button(onClick={store.refresh()},modifier=Modifier.fillMaxWidth().testTag("retry")) { Text(s.t("retry")) }
-        else -> Button(onClick={store.buy(activity)},modifier=Modifier.fillMaxWidth()) { Text(s.t("unlock")+" · "+price,color=Color.White) }
-    }
-    Row {
-        TextButton(onClick={store.refresh(true)},enabled=!store.loading,modifier=Modifier.weight(1f)) { Text(s.t("restore")) }
-        TextButton(onClick={s.panel="privacy"},modifier=Modifier.weight(1f)) { Text(s.t("privacy")) }
+        HorizontalDivider()
+        val price = store.displayPrice
+        if (price != null) {
+            Text(s.annualPrice(price),Modifier.align(Alignment.CenterHorizontally).padding(top=12.dp),
+                style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        }
+        Text(s.t("renewal"),Modifier.padding(vertical=12.dp),style=MaterialTheme.typography.bodyMedium)
+        store.message?.let { Text(s.t(it)) }
+        if (store.pro && store.message!="active") Text(s.t("active"))
+        when {
+            store.loading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            price==null -> Button(onClick={store.refresh()},modifier=Modifier.fillMaxWidth().testTag("retry")) { Text(s.t("retry")) }
+            !store.pro -> Button(onClick={store.buy(activity)},modifier=Modifier.fillMaxWidth()) { Text(s.t("subscribe"),color=Color.White) }
+        }
+        TextButton(onClick={store.refresh(true)},enabled=!store.loading,modifier=Modifier.fillMaxWidth()) { Text(s.t("restore")) }
+        Row(Modifier.fillMaxWidth().padding(bottom=12.dp)) {
+            TextButton(onClick={external(activity,s,privacyUrl)},modifier=Modifier.weight(1f)) { Text(s.t("privacy")) }
+            TextButton(onClick={external(activity,s,termsUrl)},modifier=Modifier.weight(1f)) { Text(s.t("terms")) }
+        }
     }
 }

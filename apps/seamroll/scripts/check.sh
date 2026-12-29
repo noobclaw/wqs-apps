@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build
-swiftc -O ios/SeamRoll/{Raster,Join,Export}.swift scripts/main.swift -o .build/engine
+swiftc -O -module-cache-path .build/modules ios/SeamRoll/{Raster,Join,Export,Store}.swift scripts/main.swift -o .build/engine
 .build/engine
 python3 - <<'PY'
 import zlib, struct

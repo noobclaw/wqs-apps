@@ -3,12 +3,15 @@ import SwiftUI
 
 @MainActor
 final class Store: ObservableObject {
-    static let sku = "com.qunsheng.seamroll.pro_unlock"
+    nonisolated static let productID = "com.qunsheng.seamroll.pro_yearly"
     @Published private(set) var product: Product?
-    @Published var loading = false
-    @Published var pro = false
+    @Published private(set) var loading = false
+    @Published private var validUntil: Date?
+    // Recheck the clock even if the workspace stays open past expiration.
+    var pro: Bool { validUntil.map { $0 > Date() } ?? false }
     @Published var message: String?
     private var listener: Task<Void,Never>?
+    private var revision = 0
 
     init() {
         listener = Task { [weak self] in
@@ -19,22 +22,35 @@ final class Store: ObservableObject {
         Task { await refresh() }
     }
     deinit { listener?.cancel() }
+
+    nonisolated static func grantsPro(productID: String, revocationDate: Date?,
+                                      expirationDate: Date?, now: Date) -> Bool {
+        productID == Self.productID && revocationDate == nil && (expirationDate.map { $0 > now } ?? true)
+    }
+
     func refresh() async {
-        var owns = false
+        revision += 1
+        let request = revision
+        var latest: Date?
         for await item in StoreKit.Transaction.currentEntitlements {
-            if case .verified(let value) = item, value.productID == Self.sku, value.revocationDate == nil {
-                owns = true
-            }
+            guard case .verified(let tx) = item,
+                  Self.grantsPro(productID:tx.productID, revocationDate:tx.revocationDate,
+                                 expirationDate:tx.expirationDate, now:Date()) else { continue }
+            latest = max(latest ?? .distantPast, tx.expirationDate ?? .distantFuture)
         }
-        pro = owns
+        guard request == revision else { return }
+        validUntil = latest
+        if message == "active" && !pro { message = nil }
     }
     private func receive(_ result: VerificationResult<StoreKit.Transaction>) async {
-        guard case .verified(let value) = result, value.productID == Self.sku else {
+        guard case .verified(let tx) = result, tx.productID == Self.productID else {
             message = "failure"
             return
         }
-        pro = value.revocationDate == nil
-        await value.finish()
+        // A delayed update for an older period must not override a newer renewal.
+        await refresh()
+        await tx.finish()
+        if message == "pending" || message == "none" { message = nil }
     }
     func price() async {
         guard !loading else { return }
@@ -44,11 +60,16 @@ final class Store: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("-nilPrice") { product = nil; return }
         #endif
         do {
-            let products = try await Product.products(for:[Self.sku])
-            product = products.first
+            let products = try await Product.products(for:[Self.productID])
+            product = products.first { item in
+                guard let period = item.subscription?.subscriptionPeriod else { return false }
+                return item.id == Self.productID && period.unit == .year && period.value == 1
+            }
         } catch { product = nil }
     }
     func buy(_ product: Product) async {
+        guard !loading else { return }
+        message = nil
         loading = true
         defer { loading = false }
         do {
@@ -61,6 +82,8 @@ final class Store: ObservableObject {
         } catch { message = "failure" }
     }
     func restore() async {
+        guard !loading else { return }
+        message = nil
         loading = true
         defer { loading = false }
         do {

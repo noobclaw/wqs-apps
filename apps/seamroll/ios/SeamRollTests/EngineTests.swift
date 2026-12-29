@@ -155,6 +155,19 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(card.size,CGSize(width:1080,height:1350))
         XCTAssertNotEqual(card.pngData(),try e.card(false,"1","SeamRoll").pngData())
     }
+    func testExpiredAnnualSubscriptionDoesNotGrantPro() {
+        let now = Date(timeIntervalSince1970:1700000000)
+        func entitled(_ expiry: Date?, revoked: Date? = nil, id: String = Store.productID) -> Bool {
+            Store.grantsPro(productID:id, revocationDate:revoked, expirationDate:expiry, now:now)
+        }
+        XCTAssertEqual(Store.productID,"com.qunsheng.seamroll.pro_yearly")
+        XCTAssertFalse(entitled(now-1))
+        XCTAssertFalse(entitled(now))
+        XCTAssertTrue(entitled(now+1))
+        XCTAssertTrue(entitled(nil))
+        XCTAssertFalse(entitled(now+1,revoked:now))
+        XCTAssertFalse(entitled(now+1,id:"unrelated"))
+    }
     func testQuotaAndReviewClock() {
         let now = Date(timeIntervalSince1970:1700000000)
         var usage = Usage(first:now)

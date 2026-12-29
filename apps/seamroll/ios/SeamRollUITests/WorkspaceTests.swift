@@ -43,9 +43,17 @@ final class WorkspaceTests: XCTestCase {
     }
     func testSettingsPaywallAndLanguages() {
         tap("settings")
+        XCTAssertTrue(app.buttons["Manage Subscription"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["Privacy Policy"].exists)
+        XCTAssertTrue(app.descendants(matching:.any)["Terms of Use"].exists)
         shot("en-05-settings")
         tap("unlock")
         XCTAssertTrue(app.buttons["retry"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["SeamRoll Pro Annual"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "24 hours")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Privacy Policy"].exists)
+        XCTAssertTrue(app.descendants(matching:.any)["Terms of Use"].exists)
+        XCTAssertFalse(app.buttons["Subscribe"].exists)
         shot("en-04-paywall")
         tap("retry")
         tap("done")
