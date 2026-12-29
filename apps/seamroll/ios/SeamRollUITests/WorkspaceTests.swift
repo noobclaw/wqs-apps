@@ -82,7 +82,23 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(toggle.value as? String,"1")
         waitForCard()
         shot("en-06-share-card")
-        toggle.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
+        let nested = toggle.switches.firstMatch
+        let control = nested.exists && nested.isHittable ? nested : toggle
+        control.tap()
+
+        func switchedOff() -> XCTNSPredicateExpectation {
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: toggle)
+        }
+        // Allow the accessibility value to settle before retrying a missed tap.
+        if XCTWaiter.wait(for: [switchedOff()], timeout: 1) == .timedOut {
+            if toggle.value as? String == "1" {
+                // The accessibility frame can cover either the switch or its entire row.
+                let inset = min(control.frame.width / 2, 25)
+                control.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                    .withOffset(CGVector(dx: -inset, dy: 0)).tap()
+            }
+            wait(for: [switchedOff()], timeout: 4)
+        }
         XCTAssertEqual(toggle.value as? String,"0")
         waitForCard()
         save.tap()
