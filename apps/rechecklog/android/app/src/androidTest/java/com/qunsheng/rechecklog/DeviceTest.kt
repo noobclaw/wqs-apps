@@ -25,6 +25,8 @@ class DeviceTest {
     private val vm get() = compose.activity.vm
 
     private fun ready() {
+        shell("settings put global hide_error_dialogs 1")
+        shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
         val model = compose.activity.vm
         compose.waitUntil(30000) { model.ledger != null }
         compose.runOnIdle { model.home(); model.tab = 0; model.forceDark = false }

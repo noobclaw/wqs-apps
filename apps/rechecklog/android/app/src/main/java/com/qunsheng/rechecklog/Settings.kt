@@ -77,13 +77,13 @@ val languages = linkedMapOf(
     Sheet(R.string.settings) {
         Row(Modifier.fillMaxWidth().background(Navy, RoundedCornerShape(16.dp)).clickable { vm.go(Screen.PAYWALL) }
             .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.prism), null, Modifier.size(56.dp).clip(RoundedCornerShape(13.dp)))
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Image(painterResource(R.drawable.prism), null, Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)))
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Txt("RecheckLog Pro", 17, Color.White, true)
                 val detail = play.price ?: if (play.isPro) null else s(R.string.unavailable)
                 Text(listOfNotNull(s(R.string.one_year), detail).joinToString(" · "),
                     modifier = Modifier.testTag("plan-subtitle"),
-                    fontSize = 13.sp, lineHeight = 17.sp, color = Color(0xffdce0e6),
+                    fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xffdce0e6),
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             if (play.isPro) Txt(s(R.string.active), 12, Color(0xff46d59f), true)

@@ -107,6 +107,9 @@ jobs:
           script: >-
             adb shell cmd connectivity airplane-mode enable;
             adb shell svc wifi disable;
+            adb shell settings put secure anr_show_background 0;
+            adb shell settings put global hide_error_dialogs 1;
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true;
             status=0;
             gradle -p apps/rechecklog/android connectedDebugAndroidTest --no-daemon --stacktrace || status=$?;
             mkdir -p ci-out/screenshots;
