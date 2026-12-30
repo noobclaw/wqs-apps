@@ -3,8 +3,10 @@ package com.qunsheng.rechecklog
 import android.graphics.*
 import org.apache.pdfbox.pdmodel.*
 import org.apache.pdfbox.pdmodel.common.PDRectangle
+import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
-import org.apache.pdfbox.rendering.PDFRenderer
+import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode
+import org.apache.pdfbox.text.PDFTextStripper
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -130,25 +132,53 @@ class MediaTest {
         }
     }
 
-    // Robolectric lacks the framework PDF JNI. Exercise the production page layout
-    // on native canvases, encode those pages with PDFBox and read them independently.
-    // The API 35 suite additionally uses the actual PdfDocument and PdfRenderer.
+    // Robolectric lacks the framework PDF JNI. Preserve the native raster and
+    // index the labels actually drawn by Reports, independently of the expected job.
+    private data class Label(val text: String, val x: Float, val y: Float, val size: Float)
+
+    private class PageCanvas(val image: Bitmap) : Canvas(image) {
+        val labels = mutableListOf<Label>()
+
+        @Suppress("DEPRECATION") // This test owns the software canvas and its transform.
+        override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+            super.drawText(text, x, y, paint)
+            // The fixture's headings are ASCII. Multilingual notes stay in the raster.
+            if (text.isBlank() || text.any { it !in ' '..'~' }) return
+            val transform = android.graphics.Matrix()
+            getMatrix(transform)
+            val point = floatArrayOf(x, y)
+            transform.mapPoints(point)
+            labels += Label(text, point[0], image.height - point[1], transform.mapRadius(paint.textSize))
+        }
+    }
+
     private fun export(job: Job, paper: Paper, target: File, scope: Scope? = null) {
-        val pages = mutableListOf<Bitmap>()
+        val pages = mutableListOf<PageCanvas>()
         reports.draw(job, paper, scope) {
             val image = Bitmap.createBitmap(paper.w, paper.h, Bitmap.Config.ARGB_8888)
             image.eraseColor(Color.WHITE)
-            pages.add(image)
-            Canvas(image)
+            PageCanvas(image).also { pages.add(it) }
         }
         PDDocument().use { pdf ->
-            pages.forEach { image ->
+            pages.forEach { canvas ->
                 val page = PDPage(PDRectangle(paper.w.toFloat(), paper.h.toFloat()))
                 pdf.addPage(page)
+                assertNotEquals(Color.WHITE, canvas.image.getPixel(34, 32))
                 val bytes = ByteArrayOutputStream()
-                check(image.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+                check(canvas.image.compress(Bitmap.CompressFormat.PNG, 100, bytes))
                 val x = PDImageXObject.createFromByteArray(pdf, bytes.toByteArray(), "page")
-                PDPageContentStream(pdf, page).use { it.drawImage(x, 0f, 0f) }
+                PDPageContentStream(pdf, page).use { stream ->
+                    stream.drawImage(x, 0f, 0f)
+                    // The labels are already visible in the raster. Avoid painting twice.
+                    for (label in canvas.labels) {
+                        stream.beginText()
+                        stream.setRenderingMode(RenderingMode.NEITHER)
+                        stream.setFont(PDType1Font.HELVETICA, label.size)
+                        stream.newLineAtOffset(label.x, label.y)
+                        stream.showText(label.text)
+                        stream.endText()
+                    }
+                }
             }
             val serialized = ByteArrayOutputStream()
             pdf.save(serialized)
@@ -185,13 +215,21 @@ class MediaTest {
             export(job, paper, file)
             PDDocument.load(file).use { pdf ->
                 assertTrue(pdf.numberOfPages >= 2)
-                val reader = PDFRenderer(pdf)
-                for (i in 0 until pdf.numberOfPages) {
-                    assertEquals(w, pdf.getPage(i).mediaBox.width.toInt())
-                    assertEquals(h, pdf.getPage(i).mediaBox.height.toInt())
-                    val image = reader.renderImage(i)
-                    assertNotEquals(Color.WHITE, image.getRGB(34, 32))
+                for (page in pdf.pages) {
+                    assertEquals(w.toFloat(), page.mediaBox.width, 0f)
+                    assertEquals(h.toFloat(), page.mediaBox.height, 0f)
+                    assertTrue(page.contents.use { it.read() != -1 })
+                    val resources = requireNotNull(page.resources)
+                    assertTrue(resources.getXObjectNames().any { resources.getXObject(it) is PDImageXObject })
                 }
+                val text = PDFTextStripper().getText(pdf).replace(Regex("\\s+"), " ")
+                assertTrue(text.contains(job.name))
+                for (issue in job.issues) {
+                    assertTrue("Missing ${issue.tag}", text.contains(issue.tag))
+                    assertTrue("Missing ${issue.title}", text.contains(issue.title))
+                }
+                assertFalse(text.contains("WATERMARK", ignoreCase = true))
+                assertFalse(text.contains("SAMPLE", ignoreCase = true))
             }
         }
     }

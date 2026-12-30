@@ -2,9 +2,11 @@ package com.qunsheng.rechecklog
 
 import android.graphics.Color
 import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.abs
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,11 +40,24 @@ class DeviceTest {
     private fun capture(name: String) {
         compose.waitForIdle()
         Thread.sleep(650)
+        val bmp = device.takeScreenshot() ?: compose.onRoot().captureToImage().asAndroidBitmap()
+        assertTrue("$name: ${bmp.width}×${bmp.height}", bmp.width >= 300 && bmp.height >= 500)
+        val bytes = ByteArrayOutputStream().use { out ->
+            assertTrue("$name: PNG compression failed", bmp.compress(Bitmap.CompressFormat.PNG, 100, out))
+            out.toByteArray()
+        }
+        assertTrue("$name: invalid PNG (${bytes.size} bytes)", bytes.size > 10000 && bytes[1].toInt() == 80)
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = requireNotNull(context.getExternalFilesDir("screenshots"))
+        val file = File(directory, "$name.png")
+        file.writeBytes(bytes)
+        assertEquals(bytes.size.toLong(), file.length())
+        // Preserve a public copy even if the test runner uninstalls the app before adb pull.
         val folder = "/sdcard/Pictures/RecheckLog"
-        shell("mkdir -p $folder && screencap -p $folder/$name.png")
-        val pfd = device.executeShellCommand("cat $folder/$name.png")
-        val bytes = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-        assertTrue(bytes.size > 10000 && bytes[1].toInt() == 80)
+        // UiAutomation executes an argument list, so run mkdir and cp separately.
+        shell("mkdir -p $folder")
+        shell("cp ${file.absolutePath} $folder/$name.png")
     }
 
     @Test fun blueprintScreensAndLanguages() {
