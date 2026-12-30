@@ -88,7 +88,10 @@
     <string name="subscription">Abonnement</string>
     <string name="manage">Abo verwalten</string>
     <string name="restore">Käufe wiederherstellen</string>
-    <string name="terms">Nutzungsbedingungen</string>
+    <string name="terms">Play-Nutzungsbedingungen</string>
+    <string name="one_year">1 Jahr</string>
+    <string name="included">Enthalten</string>
+    <string name="not_included">Nicht enthalten</string>
     <string name="rate">RecheckLog bewerten</string>
     <string name="local">Auf diesem Gerät gespeichert</string>
     <string name="annual">Jahresabo · 1 Jahr</string>

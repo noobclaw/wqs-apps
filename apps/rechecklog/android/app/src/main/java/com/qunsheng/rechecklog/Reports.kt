@@ -8,6 +8,10 @@ import android.os.ParcelFileDescriptor
 import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.min
 
 fun aspectFit(w: Int, h: Int, box: RectF): RectF {
@@ -95,7 +99,29 @@ fun render(file: File, index: Int): ReportPage {
     }
 }
 
+internal data class Evidence(val visit: Int, val photo: Photo)
+
+// Pair the same photo index across consecutive evidence-bearing visits. Keep any
+// remaining photos once, in capture order, even for unequal counts or solo visits.
+internal fun photoRows(visits: List<Visit>): List<List<Evidence>> = buildList {
+    val rounds = visits.filter { it.photos.isNotEmpty() }.map { visit ->
+        visit.photos.map { Evidence(visit.number, it) }
+    }
+    for (pair in rounds.chunked(2)) {
+        val before = pair.first()
+        val after = pair.getOrNull(1).orEmpty()
+        val matched = min(before.size, after.size)
+        repeat(matched) { i -> add(listOf(before[i], after[i])) }
+        addAll((before.drop(matched) + after.drop(matched)).chunked(2))
+    }
+}
+
 class Reports(val context: Context, val store: Store) {
+    private val locale = context.resources.configuration.locales[0] ?: Locale.ENGLISH
+    private val captionFormat = DateTimeFormatter.ofPattern("MMM d · HH:mm 'UTC'", locale).withZone(ZoneOffset.UTC)
+    private val visitFormat = DateTimeFormatter.ofPattern("MMM d, uuuu · HH:mm 'UTC'", locale).withZone(ZoneOffset.UTC)
+    internal fun caption(time: String): String = captionFormat.format(Instant.parse(time))
+
     private fun s(key: Int) = context.getString(key)
 
     fun pdf(job: Job, paper: Paper, scope: Scope? = null): File {
@@ -150,29 +176,57 @@ class Reports(val context: Context, val store: Store) {
         }
         next()
         for (item in issues.sortedBy { it.verified }) {
-            val visits = item.visits.map { v ->
-                val text = "V${v.number} · ${v.time} · ${s(v.status.label)}\n${v.note}".trimEnd()
-                val layout = StaticLayout.Builder.obtain(text, 0, text.length, ink(11f), width)
+            val notes = item.visits.map { visit ->
+                val time = visitFormat.format(Instant.parse(visit.time))
+                val text = "V${visit.number} · $time · ${s(visit.status.label)}\n${visit.note}".trimEnd()
+                StaticLayout.Builder.obtain(text, 0, text.length, ink(11f), width)
                     .setIncludePad(false).build()
-                val rowCount = (v.photos.size + 1) / 2
-                Triple(v, layout, rowCount)
             }
-            val textHeight = visits.sumOf { it.second.height + 12 }
-            val rows = visits.sumOf { it.third }
-            val rowH = ((bottom - 146 - textHeight) / rows.coerceAtLeast(1)).coerceIn(85, 215)
-            val block = 48 + textHeight + rowH * rows
-            if (y > 98 && y + block > bottom) next()
+            val rows = photoRows(item.visits)
+            val textHeight = notes.sumOf { it.height + 12 }
+            val fixedHeight = 48 + textHeight
+            val rowCount = rows.size.coerceAtLeast(1)
+            val preferred = ((bottom - 98 - fixedHeight) / rowCount).coerceIn(85, 252)
+            val remaining = (bottom - y - fixedHeight) / rowCount
+            // Fit another complete issue if the photos can keep at least 75% of their height.
+            val rowH = if (rows.isEmpty() || remaining < maxOf(85, preferred * 3 / 4)) {
+                if (y > 98 && y + fixedHeight + preferred * rows.size > bottom) next()
+                preferred
+            } else min(preferred, remaining)
             fun title() {
                 with(canvas) {
                     line("${item.tag}   ${item.title}", 32f, y + 14f, width - 100f, ink(14f, bold = true))
-                    line(s(item.latest.status.label), paper.w - 125f, y + 14f, 93f,
-                        ink(11f, if (item.verified) GREEN else RED, true))
+                    val statusColor = when (item.latest.status) {
+                        Status.VERIFIED -> GREEN
+                        Status.REOPENED -> RED
+                        Status.OPEN -> AMBER
+                    }
+                    line(s(item.latest.status.label), paper.w - 125f, y + 14f, 93f, ink(11f, statusColor, true))
                     line("${item.room}  /  ${item.trade}", 32f, y + 29f, width.toFloat(), ink(11f, STEEL))
                 }
                 y += 36
             }
             title()
-            for ((visit, layout, _) in visits) {
+            for (row in rows) {
+                if (y + rowH > bottom) { next(); title() }
+                val columnWidth = if (row.size == 1) width.toFloat() else (width - 8f) / 2
+                row.forEachIndexed { index, (number, photo) ->
+                    val x = 32f + index * (columnWidth + 8f)
+                    val bitmap = decode(store.file(job, photo), 512)
+                    val box = aspectFit(bitmap.width, bitmap.height,
+                        RectF(x, y.toFloat(), x + columnWidth, y + rowH - 18f))
+                    with(canvas) {
+                        drawBitmap(bitmap, null, box, Paint(Paint.FILTER_BITMAP_FLAG))
+                        drawMarks(box, photo.marks)
+                        val label = "V$number   ${caption(photo.time)}"
+                        val paint = ink(9f, STEEL, true)
+                        val inset = ((columnWidth - paint.measureText(label)) / 2f).coerceAtLeast(0f)
+                        line(label, x + inset, y + rowH - 6f, columnWidth, paint)
+                    }
+                }
+                y += rowH
+            }
+            for (layout in notes) {
                 // Oversize histories break only at measured lines or complete image rows.
                 var start = 0
                 while (start < layout.lineCount) {
@@ -191,21 +245,6 @@ class Reports(val context: Context, val store: Store) {
                     y += height + 6
                     start = end
                 }
-                for (pair in visit.photos.chunked(2)) {
-                    if (y + rowH > bottom) { next(); title() }
-                    pair.forEachIndexed { index, photo ->
-                        val x = 32f + index * (width / 2f + 4)
-                        val w = width / 2f - 4
-                        val bitmap = decode(store.file(job, photo), 512)
-                        val box = aspectFit(bitmap.width, bitmap.height, RectF(x, y.toFloat(), x + w, y + rowH - 18f))
-                        with(canvas) {
-                            drawBitmap(bitmap, null, box, Paint(Paint.FILTER_BITMAP_FLAG))
-                            drawMarks(box, photo.marks)
-                            line("V${visit.number}  ${photo.time}", x, y + rowH - 6f, w, ink(8f, STEEL))
-                        }
-                    }
-                    y += rowH
-                }
                 y += 6
             }
             canvas.drawLine(32f, y.toFloat(), paper.w - 32f, y.toFloat(), ink(1f, Color.LTGRAY))
@@ -218,7 +257,7 @@ class Reports(val context: Context, val store: Store) {
         with(Canvas(image)) {
             drawColor(0xff121c2a.toInt())
             val white = ink(56f, Color.WHITE, true)
-            val light = ink(33f, 0xffb7c3d1.toInt())
+            val light = ink(33f, 0xffdde4ec.toInt())
             drawRect(72f, 80f, 80f, 160f, ink(1f, AMBER))
             line(job.name, 108f, 137f, 890f, white)
             if (!hideClient) line("${job.client}  ${job.address}", 72f, 220f, 930f, light)

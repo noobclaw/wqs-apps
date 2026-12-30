@@ -19,9 +19,12 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 
 private const val PRIVACY = "https://bigpump.cc/privacy/"
-private const val TERMS = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+private const val TERMS = "https://play.google.com/about/play-terms/"
 private const val MANAGE = "https://play.google.com/store/account/subscriptions?sku=$YEARLY&package=com.qunsheng.rechecklog"
 val languages = linkedMapOf(
     "en" to "English", "zh-Hans" to "简体中文", "zh-Hant" to "繁體中文",
@@ -41,7 +44,9 @@ val languages = linkedMapOf(
         Spacer(Modifier.width(10.dp))
         Txt(s(id), 15, modifier = Modifier.weight(1f))
         if (detail.isNotEmpty()) Txt(detail, 13, Slate, modifier = Modifier.widthIn(max = 132.dp))
-        Icon(Icons.Rounded.ChevronRight, null, tint = Slate)
+        if (id == R.string.privacy || id == R.string.terms || id == R.string.manage) {
+            Icon(Icons.Rounded.NorthEast, null, Modifier.padding(start = 5.dp).size(17.dp), tint = Slate)
+        } else Icon(Icons.Rounded.ChevronRight, null, tint = Slate)
     }
     HorizontalDivider(color = Rule)
 }
@@ -76,10 +81,16 @@ val languages = linkedMapOf(
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Txt("RecheckLog Pro", 17, Color.White, true)
                 val detail = play.price ?: if (play.isPro) null else s(R.string.unavailable)
-                Txt(listOfNotNull(s(R.string.annual), detail).joinToString(" · "), 13, Color(0xffdce0e6))
+                Text(listOfNotNull(s(R.string.one_year), detail).joinToString(" · "),
+                    modifier = Modifier.testTag("plan-subtitle"),
+                    fontSize = 13.sp, lineHeight = 17.sp, color = Color(0xffdce0e6),
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             if (play.isPro) Txt(s(R.string.active), 12, Color(0xff46d59f), true)
-            if (!play.isPro && play.price == null) TextButton(onClick = { play.refreshEntitlements() }) { Txt(s(R.string.retry), 13, Amber, true) }
+            if (!play.isPro && play.price == null) Box(Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                .clickable(role = Role.Button) { play.refreshEntitlements() }, contentAlignment = Alignment.Center) {
+                Txt(s(R.string.retry), 13, Amber, true)
+            }
             else Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
         }
         Panel {
@@ -99,12 +110,16 @@ val languages = linkedMapOf(
         Panel {
             Setting(R.string.manage, Icons.Rounded.CreditCard) { host.link(MANAGE) }
             Setting(R.string.restore, Icons.Rounded.Refresh) { play.refreshEntitlements(true) }
-            Setting(R.string.terms, Icons.Rounded.Description, "EULA") { host.link(TERMS) }
+            Setting(R.string.terms, Icons.Rounded.Description) { host.link(TERMS) }
         }
         SubscriptionMessage()
         Txt(s(R.string.renewal), 13, Slate)
         Panel { Setting(R.string.rate, Icons.Rounded.Star) { host.review() } }
-        Txt("▣   " + s(R.string.local), 13, Slate, modifier = Modifier.fillMaxWidth(), center = true)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Lock, null, Modifier.size(14.dp), tint = Slate)
+            Txt(s(R.string.local), 13, Slate, modifier = Modifier.padding(start = 6.dp))
+        }
     }
 }
 
@@ -144,17 +159,41 @@ val languages = linkedMapOf(
                 R.string.clean_pdf, R.string.card, R.string.multi, R.string.delta, R.string.presets,
                 R.string.queue, R.string.backup)
             rows.forEachIndexed { index, label ->
-                Row(Modifier.heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 28.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                     Txt(s(label), if (index == 0) 16 else 13, bold = index == 0, modifier = Modifier.weight(1f))
-                    Txt(when (index) { 0 -> s(R.string.free); 1 -> "1"; in 2..4 -> "✓"; else -> "–" },
-                        14, if (index in 2..4) Green else Slate, true, modifier = Modifier.weight(.27f), center = true)
-                    Txt(when (index) { 0 -> "Pro"; 1 -> s(R.string.unlimited); else -> "✓" },
-                        if (index == 1) 11 else 15, if (index > 1) Green else Ink, true,
-                        modifier = Modifier.weight(.34f).background(Amber.copy(alpha = .14f)).padding(vertical = 6.dp), center = true)
+                    Box(Modifier.weight(.27f), contentAlignment = Alignment.Center) {
+                        when (index) {
+                            0 -> Txt(s(R.string.free), 14, Slate, true)
+                            1 -> Txt("1", 14, bold = true)
+                            in 2..4 -> Icon(Icons.Rounded.Check, s(R.string.included), Modifier.size(19.dp), Green)
+                            else -> Icon(Icons.Rounded.Remove, s(R.string.not_included), Modifier.size(16.dp), Slate)
+                        }
+                    }
+                    val edge = when (index) {
+                        0 -> RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+                        rows.lastIndex -> RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)
+                        else -> RoundedCornerShape(0.dp)
+                    }
+                    Box(Modifier.weight(.34f).fillMaxHeight().background(Amber.copy(alpha = .14f), edge),
+                        contentAlignment = Alignment.Center) {
+                        when (index) {
+                            0 -> Txt("Pro", 14, if (Ink == Graphite) Color(0xff885100) else Amber, true)
+                            1 -> Txt(s(R.string.unlimited), 11, bold = true, center = true)
+                            else -> Icon(Icons.Rounded.Check, s(R.string.included), Modifier.size(19.dp), Green)
+                        }
+                    }
                 }
-                if (index < rows.lastIndex) HorizontalDivider(color = Rule)
+                if (index < rows.lastIndex) HorizontalDivider(thickness = .5.dp, color = Rule)
             }
         }
+    }
+}
+
+@Composable private fun RowScope.PlanLink(id: Int, tag: String, external: Boolean = true, open: () -> Unit) {
+    Row(Modifier.weight(1f).heightIn(min = 44.dp).testTag(tag).clickable(role = Role.Button, onClick = open),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Txt(s(id), 13, Steel, true, modifier = Modifier.weight(1f, false), center = true)
+        if (external) Icon(Icons.Rounded.NorthEast, null, Modifier.padding(start = 4.dp).size(14.dp), tint = Steel)
     }
 }
 
@@ -162,7 +201,7 @@ val languages = linkedMapOf(
     val host = LocalHost.current
     val vm = model
     val play = vm.play
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().testTag("paywall-viewport").verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth().background(Navy)) {
             Canvas(Modifier.matchParentSize()) {
                 val tint = Color.White.copy(alpha = .12f)
@@ -175,10 +214,13 @@ val languages = linkedMapOf(
                 for (i in 5..7) drawCircle(tint, i * 12.dp.toPx(), center,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
             }
-            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Txt(s(R.string.annual).uppercase(), 12, Amber, true, true)
-                    Txt("RecheckLog Pro", 23, Color.White, true)
+                    Row {
+                        Txt("RecheckLog", 23, Color.White, true)
+                        Txt(" Pro", 23, Amber, true)
+                    }
                     Txt(s(R.string.benefits), 15, Color(0xffdce0e6))
                 }
                 Image(painterResource(R.drawable.prism), null, Modifier.size(93.dp).clip(RoundedCornerShape(21.dp)))
@@ -188,7 +230,7 @@ val languages = linkedMapOf(
                 Icon(Icons.Rounded.Close, s(R.string.close), tint = Color.White)
             }
         }
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Plans()
             Txt(s(R.string.slot), 13, Slate, modifier = Modifier.fillMaxWidth(), center = true)
             val price = play.price
@@ -204,14 +246,16 @@ val languages = linkedMapOf(
                 else play.buy(host)
             }
             SubscriptionMessage()
-            Txt(s(R.string.renewal), 13, Slate, center = true)
-            Row {
-                TextButton({ play.refreshEntitlements(true) }, Modifier.weight(1f)) { Text(s(R.string.restore)) }
-                TextButton({ host.link(MANAGE) }, Modifier.weight(1f)) { Text(s(R.string.manage)) }
-            }
-            Row {
-                TextButton({ host.link(PRIVACY) }, Modifier.weight(1f)) { Text(s(R.string.privacy)) }
-                TextButton({ host.link(TERMS) }, Modifier.weight(1f)) { Text(s(R.string.terms) + " (EULA)") }
+            Txt(s(R.string.renewal), 13, Slate, modifier = Modifier.testTag("renewal"), center = true)
+            Column {
+                Row {
+                    PlanLink(R.string.restore, "restore", external = false) { play.refreshEntitlements(true) }
+                    PlanLink(R.string.manage, "manage") { host.link(MANAGE) }
+                }
+                Row {
+                    PlanLink(R.string.privacy, "privacy") { host.link(PRIVACY) }
+                    PlanLink(R.string.terms, "terms") { host.link(TERMS) }
+                }
             }
         }
     }

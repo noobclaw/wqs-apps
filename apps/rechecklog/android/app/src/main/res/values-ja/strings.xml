@@ -88,7 +88,10 @@
     <string name="subscription">サブスクリプション</string>
     <string name="manage">登録を管理</string>
     <string name="restore">購入を復元</string>
-    <string name="terms">利用規約</string>
+    <string name="terms">Play 利用規約</string>
+    <string name="one_year">1年</string>
+    <string name="included">含まれます</string>
+    <string name="not_included">含まれません</string>
     <string name="rate">RecheckLog を評価</string>
     <string name="local">この端末に保存</string>
     <string name="annual">年間プラン・1年</string>

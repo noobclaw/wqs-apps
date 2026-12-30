@@ -28,8 +28,8 @@ import java.time.format.DateTimeFormatter
 
 @Composable fun Decisions(enabled: Boolean, choose: (Status) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(9.dp)) {
-        Action("↶  " + s(R.string.reopen), Modifier.weight(1f), Color(0xffd1342f), enabled) { choose(Status.REOPENED) }
-        Action("✓  " + s(R.string.verify), Modifier.weight(1.42f), Color(0xff0f8159), enabled) { choose(Status.VERIFIED) }
+        Action(s(R.string.reopen), Modifier.weight(1f), Color(0xffd1342f), enabled, Icons.Rounded.Undo) { choose(Status.REOPENED) }
+        Action(s(R.string.verify), Modifier.weight(1.42f), Color(0xff0f8159), enabled, Icons.Rounded.Check) { choose(Status.VERIFIED) }
     }
 }
 
@@ -84,8 +84,9 @@ import java.time.format.DateTimeFormatter
             }
         }
     }
-    Row(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         listOf(R.string.original to original, R.string.follow to after).forEach { (label, photo) ->
+            if (label == R.string.follow) VerticalDivider(Modifier.padding(vertical = 4.dp), color = Rule)
             Column(Modifier.weight(1f).padding(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Lock, null, Modifier.size(14.dp), tint = Slate)
@@ -112,8 +113,11 @@ import java.time.format.DateTimeFormatter
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(s(R.string.recheck), 29, bold = true, modifier = Modifier.weight(1f, false))
-            TextButton(onClick = { options = !options }, Modifier.weight(.68f, false)) {
-                Txt(s(if (pro) R.string.queue else R.string.preview), 11, Steel, true, center = true)
+            Box(Modifier.weight(.76f, false).heightIn(min = 44.dp).clickable { options = !options },
+                contentAlignment = Alignment.Center) {
+                Txt(s(if (pro) R.string.queue else R.string.preview), 11, Steel, true, center = true,
+                    modifier = Modifier.padding(start = 6.dp).background(Steel.copy(alpha = .10f),
+                        RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 5.dp))
             }
             Spacer(Modifier.weight(.01f))
             Glyph(Icons.Rounded.ChevronLeft, R.string.previous) { index = (pos - 1).coerceAtLeast(0) }
@@ -145,12 +149,13 @@ import java.time.format.DateTimeFormatter
                     }
                     Surface(shape = RoundedCornerShape(9.dp)) {
                         Row {
-                            listOf(Icons.Rounded.VerticalSplit, Icons.Rounded.ViewColumn).forEachIndexed { i, icon ->
+                            repeat(2) { i ->
                                 val chosen = (i == 1) == side
+                                val label = s(if (i == 0) R.string.curtain else R.string.side)
                                 IconButton(onClick = { side = i == 1 }, Modifier.size(44.dp).testTag("compare$i")
+                                    .semantics { contentDescription = label; selected = chosen }
                                     .background(if (chosen) Ink else Color.Transparent, RoundedCornerShape(8.dp))) {
-                                    Icon(icon, s(if (i == 0) R.string.curtain else R.string.side),
-                                        tint = if (chosen) MaterialTheme.colorScheme.surface else Slate)
+                                    PaneIcon(if (chosen) MaterialTheme.colorScheme.surface else Slate, curtain = i == 0)
                                 }
                             }
                         }

@@ -67,7 +67,7 @@ jobs:
           cases = [case for path in folder.glob("*.xml") for case in ET.parse(path).iter("testcase")]
           for case in cases:
               print(case.get("classname"), case.get("name"), case.get("time"))
-          assert len(cases) >= 20 and all(not any(case.find(k) is not None for k in ("failure","skipped","error")) for case in cases)
+          assert len(cases) >= 21 and all(not any(case.find(k) is not None for k in ("failure","skipped","error")) for case in cases)
           PY
       - uses: actions/upload-artifact@v4
         if: always()

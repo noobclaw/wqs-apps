@@ -208,6 +208,23 @@ class MediaTest {
         }
     }
 
+    @Test fun tcPdf01PairVisitPhotosByIndexAndRetainEveryImage() {
+        val first = List(3) { Photo() }
+        val second = List(2) { Photo() }
+        val last = List(2) { Photo() }
+        val rows = photoRows(listOf(Visit(1, photos = first), Visit(2, status = Status.REOPENED),
+            Visit(3, photos = second), Visit(4, photos = last)))
+        assertEquals(listOf(
+            listOf(first[0], second[0]), listOf(first[1], second[1]),
+            listOf(first[2]), last
+        ), rows.map { row -> row.map { it.photo } })
+        assertEquals(listOf(1, 3, 1, 3, 1, 4, 4), rows.flatten().map { it.visit })
+        val config = android.content.res.Configuration(context.resources.configuration)
+        config.setLocale(java.util.Locale.US)
+        val english = Reports(context.createConfigurationContext(config), store)
+        assertEquals("Dec 18 · 14:08 UTC", english.caption("2026-12-18T14:08:23Z"))
+    }
+
     @Test fun tcPdf01And03BothPapersFreeFullReport() {
         val job = fixture().copy(archived = true)
         for ((paper, w, h) in listOf(Triple(Paper.LETTER, 612, 792), Triple(Paper.A4, 595, 842))) {

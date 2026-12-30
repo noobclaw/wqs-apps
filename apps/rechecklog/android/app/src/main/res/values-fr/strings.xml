@@ -88,7 +88,10 @@
     <string name="subscription">Abonnement</string>
     <string name="manage">Gérer l’abonnement</string>
     <string name="restore">Restaurer les achats</string>
-    <string name="terms">Conditions d’utilisation</string>
+    <string name="terms">Conditions de Play</string>
+    <string name="one_year">1 an</string>
+    <string name="included">Inclus</string>
+    <string name="not_included">Non inclus</string>
     <string name="rate">Évaluer RecheckLog</string>
     <string name="local">Stocké sur cet appareil</string>
     <string name="annual">Forfait annuel · 1 an</string>

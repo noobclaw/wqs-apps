@@ -13,13 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -117,11 +121,11 @@ import kotlin.math.abs
     }
 }
 
-@Composable fun DotLabel(label: String, color: Color, modifier: Modifier = Modifier) {
+@Composable fun DotLabel(label: String, color: Color, modifier: Modifier = Modifier, textColor: Color = Ink) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).background(color, RoundedCornerShape(4.dp)))
         Spacer(Modifier.width(5.dp))
-        Txt(label, 13, bold = true)
+        Txt(label, 13, textColor, bold = true)
     }
 }
 
@@ -137,7 +141,7 @@ import kotlin.math.abs
                 Txt(items.count { it.verified }.toString(), 39, bold = true, mono = true)
                 Txt("/${items.size}", 22, Slate, mono = true)
                 Spacer(Modifier.width(7.dp))
-                DotLabel(s(R.string.verified), Green, Modifier.weight(1f))
+                DotLabel(s(R.string.verified), Green, Modifier.weight(1f), textColor = Green)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     DotLabel("${items.count { it.latest.status == Status.REOPENED }} " + s(R.string.reopened), Red)
                     DotLabel("${items.count { it.latest.status == Status.OPEN }} " + s(R.string.open), Signal)
@@ -148,14 +152,14 @@ import kotlin.math.abs
     }
 }
 
-@Composable fun Thumb(photo: Photo?, modifier: Modifier) {
+@Composable fun Thumb(photo: Photo?, modifier: Modifier, contentScale: ContentScale = ContentScale.Fit) {
     val store = model.store
     val job = data.job
     val image by produceState<android.graphics.Bitmap?>(null, photo?.id, job.id) {
         if (photo != null) value = withContext(Dispatchers.IO) { runCatching { store.thumb(job, photo) }.getOrNull() }
     }
     Box(modifier.clip(RoundedCornerShape(11.dp)).background(Rule), contentAlignment = Alignment.Center) {
-        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = contentScale) }
             ?: Icon(Icons.Rounded.PhotoCamera, s(R.string.photo), tint = Slate)
     }
 }
@@ -170,9 +174,9 @@ import kotlin.math.abs
             var dx = 0f
             detectHorizontalDragGestures(onDragStart = { dx = 0f },
                 onDragEnd = { if (abs(dx) > 48.dp.toPx()) quick = !quick }) { _, delta -> dx += delta }
-        }.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+        }.padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
-            Thumb(issue.evidence.firstOrNull(), Modifier.size(70.dp))
+            Thumb(issue.evidence.firstOrNull(), Modifier.size(70.dp), contentScale = ContentScale.Crop)
             Box(Modifier.align(Alignment.BottomStart).padding(3.dp).background(Navy, RoundedCornerShape(5.dp)).padding(4.dp, 2.dp)) {
                 Txt(issue.tag, 11, Color.White, true, true)
             }
@@ -184,12 +188,16 @@ import kotlin.math.abs
                     .background(Steel.copy(alpha = .1f), RoundedCornerShape(5.dp)).padding(6.dp, 2.dp))
                 Txt(issue.room, 13, Slate, modifier = Modifier.weight(1f).padding(start = 7.dp))
             }
-            DotLabel("V${issue.statusVisit.number}  " + s(status.label), color)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(color, RoundedCornerShape(4.dp)))
+                Txt("V${issue.statusVisit.number}", 12, Slate, true, true, Modifier.padding(horizontal = 6.dp))
+                val labelColor = if (status == Status.OPEN && Ink == Graphite) Color(0xff925500) else color
+                Txt(s(status.label), 13, labelColor, true)
+            }
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = Slate)
     }
     if (quick && !data.job.archived) BasicActions(issue)
-    HorizontalDivider(color = Rule)
 }
 
 @Composable fun BasicActions(issue: Issue) {
@@ -235,9 +243,10 @@ import kotlin.math.abs
             Glyph(Icons.Rounded.IosShare, R.string.card) { vm.go(Screen.CARD) }
             Glyph(Icons.Rounded.Settings, R.string.settings) { vm.go(Screen.SETTINGS) }
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { Gauge(job) }
-            item {
+        val rows = if (expanded) open + done else open
+        val filters: @Composable () -> Unit = {
+            Gauge(job)
+            Box(Modifier.padding(vertical = 6.dp)) {
                 Strip {
                     Chip(s(R.string.all), room == "") { room = "" }
                     job.rooms.forEach { name -> Chip(name, room == name) { room = name } }
@@ -249,9 +258,24 @@ import kotlin.math.abs
                     }
                 }
             }
-            if (all.isEmpty()) item { Txt(s(R.string.empty), 16, Slate, modifier = Modifier.padding(18.dp)) }
-            items(open + if (expanded) done else emptyList(), key = { it.number }) { issue ->
-                Surface(shape = RoundedCornerShape(12.dp)) { Column { DefectRow(issue) } }
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 6.dp)) {
+            // Scroll the gauge with the list on short screens or at large font scales.
+            val compact = maxHeight < 380.dp || LocalDensity.current.fontScale > 1.3f
+            Column {
+                if (!compact) filters()
+                if (compact || rows.isNotEmpty() || all.isEmpty()) Panel {
+                    LazyColumn(Modifier.fillMaxWidth()) {
+                        if (compact) item(key = "filters") { Column { filters() } }
+                        if (all.isEmpty()) item { Txt(s(R.string.empty), 16, Slate, modifier = Modifier.padding(18.dp)) }
+                        itemsIndexed(rows, key = { _, issue -> issue.number }) { index, issue ->
+                            DefectRow(issue)
+                            if (index < rows.lastIndex) {
+                                HorizontalDivider(Modifier.padding(start = 93.dp), thickness = .5.dp, color = Rule)
+                            }
+                        }
+                    }
+                }
             }
         }
         Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -273,9 +297,11 @@ import kotlin.math.abs
                         }
                     }
                 }, containerColor = Amber,
-                    contentColor = Graphite, shape = RoundedCornerShape(30.dp), modifier = Modifier.weight(1.1f, false)) {
-                    Icon(Icons.Rounded.Add, null)
-                    Txt(s(R.string.log), 16, Graphite, true, modifier = Modifier.padding(start = 6.dp))
+                    contentColor = Graphite, shape = RoundedCornerShape(30.dp)) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(22.dp))
+                    Text(s(R.string.log), Modifier.padding(start = 6.dp).testTag("log-label"),
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Graphite,
+                        maxLines = 1, softWrap = false)
                 }
             }
         }

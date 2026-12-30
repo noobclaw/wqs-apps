@@ -88,7 +88,10 @@
     <string name="subscription">구독</string>
     <string name="manage">구독 관리</string>
     <string name="restore">구매 복원</string>
-    <string name="terms">이용 약관</string>
+    <string name="terms">Play 서비스 약관</string>
+    <string name="one_year">1년</string>
+    <string name="included">포함</string>
+    <string name="not_included">미포함</string>
     <string name="rate">RecheckLog 평가</string>
     <string name="local">이 기기에 저장됨</string>
     <string name="annual">연간 요금제 · 1년</string>

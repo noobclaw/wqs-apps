@@ -12,6 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource as s
@@ -293,17 +297,21 @@ val data @Composable get() = LocalLedger.current
         }
     }
     val display = remember(state, loc) { state?.forDisplay(loc) }
+    val paywall = vm.screen == Screen.PAYWALL
     SideEffect {
         val window = host.window
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !dark
+            isAppearanceLightStatusBars = !dark && !paywall
             isAppearanceLightNavigationBars = !dark
         }
     }
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(LocalHost provides host, LocalContext provides loc,
             LocalConfiguration provides loc.resources.configuration, LocalContentColor provides Ink) {
-            Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding().imePadding()) {
+            Box(Modifier.fillMaxSize()
+                .background(if (paywall) Navy else colors.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .background(colors.background).safeDrawingPadding().imePadding()) {
                 if (display == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
                 else CompositionLocalProvider(LocalLedger provides display) {
                     BackHandler(vm.screen != Screen.HOME && vm.screen != Screen.EDIT) { vm.pop() }
@@ -346,11 +354,14 @@ val data @Composable get() = LocalLedger.current
 }
 
 @Composable fun Action(text: String, modifier: Modifier = Modifier, fill: Color = Amber,
-    enabled: Boolean = true, onClick: () -> Unit) {
+    enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
     Surface(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 50.dp),
         color = if (enabled) fill else Rule, shape = RoundedCornerShape(14.dp)) {
-        Box(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
-            Txt(text, 16, if (!enabled) Slate else if (fill == Amber) Graphite else Color.White, true, center = true)
+        val tint = if (!enabled) Slate else if (fill == Amber) Graphite else Color.White
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            if (icon != null) Icon(icon, null, Modifier.size(21.dp), tint = tint)
+            Txt(text, 16, tint, true, center = true)
         }
     }
 }
@@ -405,6 +416,24 @@ val data @Composable get() = LocalLedger.current
     }
 }
 
+@Composable fun PaneIcon(tint: Color, curtain: Boolean? = null) {
+    Canvas(Modifier.size(24.dp)) {
+        val unit = size.width / 24f
+        val radius = CornerRadius(2f * unit)
+        val x = 2f * unit
+        if (curtain == null) {
+            for (left in listOf(x, 13f * unit)) {
+                drawRoundRect(tint, Offset(left, x), Size(9f * unit, 20f * unit), radius)
+            }
+        } else {
+            val frame = Offset(x, 4f * unit)
+            drawRoundRect(tint, frame, Size(20f * unit, 16f * unit), radius, style = Stroke(1.8f * unit))
+            if (curtain) drawRect(tint, frame, Size(10f * unit, 16f * unit))
+            else drawLine(tint, Offset(size.width / 2, frame.y), Offset(size.width / 2, 20f * unit), 1.8f * unit)
+        }
+    }
+}
+
 @Composable private fun Home() {
     val vm = model
     Column(Modifier.fillMaxSize()) {
@@ -417,12 +446,12 @@ val data @Composable get() = LocalLedger.current
         }
         HorizontalDivider(color = Rule)
         Row(Modifier.background(MaterialTheme.colorScheme.surface)) {
-            listOf(R.string.walk to Icons.Rounded.ListAlt, R.string.recheck to Icons.Rounded.ViewColumn,
+            listOf(R.string.walk to Icons.Rounded.ListAlt, R.string.recheck to null,
                 R.string.handover to Icons.Rounded.Description).forEachIndexed { i, (name, icon) ->
                 val tint = if (vm.tab == i) Signal else Slate
                 Column(Modifier.weight(1f).testTag("tab$i").clickable { vm.tab = i }.padding(vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, null, tint = tint)
+                    if (icon == null) PaneIcon(tint) else Icon(icon, null, tint = tint)
                     Txt(s(name), 12, if (i == vm.tab && Ink == Graphite) Color(0xff935600) else tint, true)
                 }
             }

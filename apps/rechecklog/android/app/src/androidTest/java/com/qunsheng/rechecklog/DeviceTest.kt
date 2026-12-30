@@ -7,6 +7,8 @@ import java.io.File
 import kotlin.math.abs
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,6 +62,25 @@ class DeviceTest {
         shell("cp ${file.absolutePath} $folder/$name.png")
     }
 
+    private fun assertAboveFold(viewport: String, vararg tags: String) {
+        val frame = compose.onNodeWithTag(viewport, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (tag in tags) {
+            val node = compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val top = node.positionInRoot.y
+            val bottom = top + node.size.height
+            assertTrue("$tag at $top..$bottom exceeds $frame", top >= frame.top - 1f && bottom <= frame.bottom + 1f)
+        }
+    }
+
+    private fun assertSingleLine(tag: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(tag, 1, layout.lineCount)
+        assertFalse(tag, layout.hasVisualOverflow || layout.isLineEllipsized(0))
+    }
+
     @Test fun blueprintScreensAndLanguages() {
         ready()
         val model = vm
@@ -77,13 +98,16 @@ class DeviceTest {
         compose.onNodeWithTag("compare0").performClick()
         compose.onNodeWithTag("tab2").performClick()
         compose.waitUntil(45000) { compose.onAllNodesWithTag("pdf").fetchSemanticsNodes().isNotEmpty() }
+        assertAboveFold("handover-viewport", "share-pdf", "progress-card")
         capture("handover")
         compose.onNodeWithTag("tab0").performClick()
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Language").assertIsDisplayed()
+        assertSingleLine("plan-subtitle")
         capture("settings")
         compose.onNodeWithText("RecheckLog Pro").performClick()
         compose.onNodeWithText("Compare plans").assertIsDisplayed()
+        assertAboveFold("paywall-viewport", "renewal", "restore", "manage", "privacy", "terms")
         capture("paywall")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -99,6 +123,7 @@ class DeviceTest {
             compose.waitUntil(10000) { model.ledger?.language == code }
             compose.runOnIdle { model.pop() }
             compose.onNodeWithText(when (code) { "ja" -> "巡回"; "de" -> "Rundgang"; else -> "巡檢" }).assertIsDisplayed()
+            assertSingleLine("log-label")
             capture("walk-$code")
             language("en")
         }
@@ -186,16 +211,18 @@ class DeviceTest {
             }
             val items = listOf("Electrical", "Paint", "Drywall", "Plumbing").mapIndexed { i, trade ->
                 val visit = Visit(1, note = "Kitchen 浴室 Küche ".repeat(25),
-                    photos = if (i == 0) photos else emptyList())
-                Issue(i + 1, "Fixture", "Room", trade, listOf(visit))
+                    photos = if (i == 0) listOf(photos.first()) else emptyList())
+                val visits = if (i == 0) listOf(visit, Visit(2, photos = listOf(photos.last()))) else listOf(visit)
+                Issue(i + 1, "Fixture", "Room", trade, visits)
             }
-            val job = base.copy(issues = items)
+            val job = base.copy(round = 2, issues = items)
             val hashes = photos.map { store.file(job, it).readBytes().contentHashCode() }
             for (paper in Paper.entries) {
                 val file = Reports(host, store).pdf(job, paper)
                 val image = render(file, 0).image
                 val pixels = IntArray(image.width * image.height)
                 image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                val centers = mutableListOf<Float>()
                 for ((i, expected) in listOf(16.0 / 9, 9.0 / 16).withIndex()) {
                     var left = image.width
                     var top = image.height
@@ -213,9 +240,11 @@ class DeviceTest {
                         }
                     }
                     assertTrue(right > left && bottom > top)
+                    centers.add((top + bottom) / 2f)
                     val actual = (right - left + 1).toDouble() / (bottom - top + 1)
                     assertTrue("Rendered aspect ratio $actual, expected $expected", abs(actual / expected - 1) <= .02)
                 }
+                assertEquals("Visit photos must share a row", centers[0], centers[1], 2f)
                 image.recycle()
             }
             assertEquals(hashes, photos.map { store.file(job, it).readBytes().contentHashCode() })

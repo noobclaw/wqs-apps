@@ -52,12 +52,14 @@ def sources():
                         'enableOneTimeProducts()', 'enablePrepaidPlans()', 'queryProductDetailsAsync',
                         'queryPurchasesAsync', 'productsList', 'subscriptionOfferDetails', 'offerToken', 'formattedPrice',
                         'acknowledgePurchase', 'Handler(Looper.getMainLooper())', 'ReviewManagerFactory',
-                        'https://bigpump.cc/privacy/', 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
+                        'https://bigpump.cc/privacy/', 'https://play.google.com/about/play-terms/',
                         'PdfRenderer', 'PdfDocument', 'FileProvider', 'ATOMIC_MOVE', 'inSampleSize'):
         check(requirement in source, f'Source missing {requirement}')
     check(re.search(r'override fun onResume\(\)\s*\{[^}]*refreshEntitlements\(\)', source), 'Missing resume refresh')
     check(not re.search(r'ProductType\.INAPP|HttpURLConnection|okhttp3|Retrofit\.Builder', source), 'Unexpected product or network client')
     check(not re.search(r'PdfDocument\(\)\s*\.use\b', source), 'PdfDocument needs explicit close')
+    check(not re.search(r'apple\.com/|itunes/|\bEULA\b', source, re.I), 'Unexpected non-Play terms')
+    check(not any(glyph in source for glyph in '↶✓⇧▣'), 'Use vector icons in controls')
     for report in MAIN.rglob('Reports.kt'):
         check('.recycle()' not in report.read_text(), 'PDF images must remain valid until the document is written')
     return set(re.findall(r'\bR\.string\.(\w+)', source)) | {'app_name'}

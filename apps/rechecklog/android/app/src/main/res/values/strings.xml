@@ -88,7 +88,10 @@
     <string name="subscription">Subscription</string>
     <string name="manage">Manage Subscription</string>
     <string name="restore">Restore Purchases</string>
-    <string name="terms">Terms of Use</string>
+    <string name="terms">Play Terms</string>
+    <string name="one_year">1 year</string>
+    <string name="included">Included</string>
+    <string name="not_included">Not included</string>
     <string name="rate">Rate RecheckLog</string>
     <string name="local">Stored on this device</string>
     <string name="annual">Annual plan · 1 year</string>

@@ -88,7 +88,10 @@
     <string name="subscription">Abbonamento</string>
     <string name="manage">Gestisci abbonamento</string>
     <string name="restore">Ripristina acquisti</string>
-    <string name="terms">Termini di utilizzo</string>
+    <string name="terms">Termini di Play</string>
+    <string name="one_year">1 anno</string>
+    <string name="included">Incluso</string>
+    <string name="not_included">Non incluso</string>
     <string name="rate">Valuta RecheckLog</string>
     <string name="local">Salvato sul dispositivo</string>
     <string name="annual">Piano annuale · 1 anno</string>

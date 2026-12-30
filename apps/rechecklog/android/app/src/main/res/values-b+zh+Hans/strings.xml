@@ -88,7 +88,10 @@
     <string name="subscription">订阅</string>
     <string name="manage">管理订阅</string>
     <string name="restore">恢复购买</string>
-    <string name="terms">使用条款</string>
+    <string name="terms">Play 服务条款</string>
+    <string name="one_year">1 年</string>
+    <string name="included">已包含</string>
+    <string name="not_included">未包含</string>
     <string name="rate">为 RecheckLog 评分</string>
     <string name="local">数据保存在本机</string>
     <string name="annual">年度方案 · 1 年</string>

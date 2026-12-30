@@ -3,6 +3,7 @@ package com.qunsheng.rechecklog
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -11,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -54,6 +56,19 @@ import kotlinx.coroutines.sync.withLock
 
 private val exporting = Mutex()
 
+@Composable private fun PageArrow(previous: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Surface(Modifier.size(36.dp), shape = CircleShape, color = Color.White,
+            shadowElevation = if (enabled) 1.dp else 0.dp) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(if (previous) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
+                    s(if (previous) R.string.previous else R.string.next),
+                    tint = if (enabled) Color(0xff244b7a) else Color(0xffacb5c0))
+            }
+        }
+    }
+}
+
 @Composable fun Handover() {
     val vm = model
     val state = data
@@ -86,8 +101,8 @@ private val exporting = Mutex()
         catch (_: Exception) { failed = true }
     }
     val dots = Slate.copy(alpha = .22f)
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().testTag("handover-viewport").verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt(s(R.string.handover), 30, bold = true, modifier = Modifier.weight(1f))
             Glyph(Icons.Rounded.Inventory2, R.string.backup) { vm.gate { vm.go(Screen.BACKUP) } }
@@ -106,7 +121,7 @@ private val exporting = Mutex()
             Txt(s(R.string.pdf_preview), 16, bold = true, modifier = Modifier.weight(1f))
             Segments(listOf(s(R.string.letter), "A4"), paper.ordinal, Modifier.weight(1.12f)) { paper = Paper.entries[it] }
         }
-        Box(Modifier.fillMaxWidth().height(278.dp).clip(RoundedCornerShape(14.dp)).background(Rule.copy(alpha = .7f)),
+        Box(Modifier.fillMaxWidth().height(228.dp).clip(RoundedCornerShape(14.dp)).background(Rule.copy(alpha = .7f)),
             contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val step = 12.dp.toPx()
@@ -115,12 +130,17 @@ private val exporting = Mutex()
             }
             val current = page
             if (current != null) {
-                Image(current.image.asImageBitmap(), s(R.string.pdf_preview),
-                    Modifier.fillMaxHeight().padding(vertical = 9.dp).testTag("pdf"), contentScale = ContentScale.Fit)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), Arrangement.SpaceBetween) {
-                    if (index > 0) Glyph(Icons.Rounded.ChevronLeft, R.string.previous) { index-- }
-                    else Spacer(Modifier.width(44.dp))
-                    if (index + 1 < current.count) Glyph(Icons.Rounded.ChevronRight, R.string.next) { index++ }
+                Surface(Modifier.padding(vertical = 9.dp).fillMaxHeight()
+                    .aspectRatio(current.image.width.toFloat() / current.image.height, matchHeightConstraintsFirst = true),
+                    color = Color.White, shadowElevation = 4.dp) {
+                    Image(current.image.asImageBitmap(), s(R.string.pdf_preview),
+                        Modifier.fillMaxSize().testTag("pdf"), contentScale = ContentScale.Fit)
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.SpaceBetween) {
+                    PageArrow(previous = true, enabled = index > 0) { index = (index - 1).coerceAtLeast(0) }
+                    PageArrow(previous = false, enabled = index + 1 < current.count) {
+                        index = (index + 1).coerceAtMost(current.count - 1)
+                    }
                 }
             } else if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt(s(R.string.failed), 14)
@@ -128,16 +148,17 @@ private val exporting = Mutex()
             } else CircularProgressIndicator()
         }
         file?.let { pdf ->
-            if (page != null) Action("⇧   " + s(R.string.share_pdf), Modifier.fillMaxWidth()) { host.send(pdf, "application/pdf") }
+            if (page != null) Action(s(R.string.share_pdf), Modifier.fillMaxWidth().testTag("share-pdf"),
+                icon = Icons.Rounded.IosShare) { host.send(pdf, "application/pdf") }
         }
-        Row(Modifier.fillMaxWidth().clickable { vm.go(Screen.CARD) }.heightIn(min = 44.dp),
+        Row(Modifier.fillMaxWidth().testTag("progress-card").clickable { vm.go(Screen.CARD) }.heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.PhotoLibrary, null, tint = Steel)
             Txt(s(R.string.card), 14, Steel, true, modifier = Modifier.weight(1f).padding(horizontal = 7.dp))
             Txt("1080×1350  ", 11, Slate, true, true)
-            Txt(s(R.string.free), 12, Green, true)
+            Txt(s(R.string.free), 12, Green, true, modifier = Modifier
+                .background(Green.copy(alpha = .1f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp))
         }
-        Chip(s(R.string.backup) + " · Pro") { vm.gate { vm.go(Screen.BACKUP) } }
     }
 }
 
@@ -165,7 +186,8 @@ private val exporting = Mutex()
             Txt(s(R.string.hide), modifier = Modifier.weight(1f))
             Switch(hide, { hide = it })
         }
-        Action(s(R.string.share_png), Modifier.fillMaxWidth(), enabled = rendered != null) {
+        Action(s(R.string.share_png) + "  ·  1080×1350", Modifier.fillMaxWidth(),
+            enabled = rendered != null, icon = Icons.Rounded.IosShare) {
             if (rendered == null || masked != hide) return@Action
             scope.launch {
                 try {
