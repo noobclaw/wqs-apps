@@ -1,0 +1,5 @@
+<paths>
+    <files-path name="capture" path="capture/"/>
+    <files-path name="reports" path="reports/"/>
+    <cache-path name="share" path="share/"/>
+</paths>

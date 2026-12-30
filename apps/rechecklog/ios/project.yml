@@ -1,0 +1,73 @@
+name: RecheckLog
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 32LC7XDUPD
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+    GENERATE_INFOPLIST_FILE: YES
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  RecheckLog:
+    type: application
+    platform: iOS
+    sources:
+      - path: RecheckLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.rechecklog
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: RecheckLog/Info.plist
+      properties:
+        CFBundleDisplayName: "Punch List: Recheck Log"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: ["UIInterfaceOrientationPortrait"]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSCameraUsageDescription: Photograph defects and repair evidence for your job.
+        NSPhotoLibraryUsageDescription: Choose photos for your inspection.
+  RecheckLogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [RecheckLogTests]
+    dependencies:
+      - target: RecheckLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.rechecklog.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RecheckLog.app/RecheckLog"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  RecheckLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [RecheckLogUITests]
+    dependencies:
+      - target: RecheckLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qunsheng.rechecklog.uitests
+        TEST_TARGET_NAME: RecheckLog
+schemes:
+  RecheckLog:
+    build:
+      targets:
+        RecheckLog: all
+        RecheckLogTests: [test]
+        RecheckLogUITests: [test]
+    test:
+      targets:
+        - RecheckLogTests
+        - RecheckLogUITests

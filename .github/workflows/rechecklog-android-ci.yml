@@ -1,0 +1,132 @@
+name: RecheckLog Android CI
+
+'on':
+  push:
+    paths:
+      - 'apps/rechecklog/android/**'
+      - 'apps/rechecklog/scripts/verify_android.py'
+      - 'apps/rechecklog/design/icon-option-a.png'
+      - '.github/workflows/rechecklog-android-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/rechecklog/android/**'
+      - 'apps/rechecklog/scripts/verify_android.py'
+      - 'apps/rechecklog/design/icon-option-a.png'
+      - '.github/workflows/rechecklog-android-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Verify Android isolation, assets and resources
+        run: python3 apps/rechecklog/scripts/verify_android.py
+      - name: Run JVM and native graphics tests, lint and build
+        run: gradle -p apps/rechecklog/android testDebugUnitTest lintDebug assembleDebug bundleRelease --no-daemon --stacktrace --continue
+      - name: Verify debug and release manifests
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=apps/rechecklog/android/app/build/intermediates
+          mkdir -p ci-out
+          manifests=()
+          reports=()
+          for variant in debug release; do
+            files=("$root"/merged_manifest*/"$variant"/*/AndroidManifest.xml)
+            test -s "${files[0]}"
+            cp "${files[0]}" "ci-out/AndroidManifest-$variant.xml"
+            report="$root/../outputs/logs/manifest-merger-$variant-report.txt"
+            test -s "$report"
+            cp "$report" ci-out/
+            for file in "${files[@]}"; do
+              manifests+=("$file")
+              reports+=("$report")
+            done
+          done
+          python3 apps/rechecklog/scripts/verify_android.py --merged-manifests "${manifests[@]}" --merger-reports "${reports[@]}"
+      - name: Verify JUnit results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          folder = Path("apps/rechecklog/android/app/build/test-results/testDebugUnitTest")
+          cases = [case for path in folder.glob("*.xml") for case in ET.parse(path).iter("testcase")]
+          for case in cases:
+              print(case.get("classname"), case.get("name"), case.get("time"))
+          assert len(cases) >= 20 and all(not any(case.find(k) is not None for k in ("failure","skipped","error")) for case in cases)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rechecklog-android
+          path: |
+            ci-out/
+            apps/rechecklog/android/app/build/outputs/apk/debug/*.apk
+            apps/rechecklog/android/app/build/outputs/bundle/release/*.aab
+            apps/rechecklog/android/app/build/reports/tests/
+            apps/rechecklog/android/app/build/test-results/
+            apps/rechecklog/android/app/build/reports/lint-results-debug.*
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: >-
+            adb shell cmd connectivity airplane-mode enable;
+            adb shell svc wifi disable;
+            status=0;
+            gradle -p apps/rechecklog/android connectedDebugAndroidTest --no-daemon --stacktrace || status=$?;
+            mkdir -p ci-out;
+            adb pull /sdcard/Pictures/RecheckLog ci-out/screenshots || exit 1;
+            exit "$status"
+      - name: Require all ten screenshots and passing tests
+        run: |
+          for shot in walk-light walk-dark recheck handover paywall settings sharecard walk-zh-Hant walk-ja walk-de; do
+            test -s "ci-out/screenshots/$shot.png"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path("apps/rechecklog/android/app/build/outputs/androidTest-results")
+          tests = [case for f in root.rglob("*.xml") for case in ET.parse(f).iter("testcase")]
+          assert len(tests) >= 4 and all(not any(t.find(k) is not None for k in ("failure","skipped","error")) for t in tests)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rechecklog-api35
+          path: |
+            ci-out/
+            apps/rechecklog/android/app/build/reports/androidTests/
+            apps/rechecklog/android/app/build/outputs/androidTest-results/

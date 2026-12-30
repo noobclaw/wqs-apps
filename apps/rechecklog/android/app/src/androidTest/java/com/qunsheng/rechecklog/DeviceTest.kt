@@ -1,0 +1,211 @@
+package com.qunsheng.rechecklog
+
+import android.graphics.Color
+import android.graphics.Bitmap
+import java.io.File
+import kotlin.math.abs
+import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val device get() = InstrumentationRegistry.getInstrumentation().uiAutomation
+    private val vm get() = compose.activity.vm
+
+    private fun ready() {
+        val model = compose.activity.vm
+        compose.waitUntil(30000) { model.ledger != null }
+        compose.runOnIdle { model.home(); model.tab = 0; model.forceDark = false }
+        language("en")
+    }
+    private fun language(tag: String) {
+        val model = vm
+        compose.runOnIdle { model.change { it.copy(language = tag) } }
+        compose.waitUntil(10000) { model.ledger?.language == tag }
+        compose.waitForIdle()
+    }
+    private fun shell(command: String) {
+        ParcelFileDescriptor.AutoCloseInputStream(device.executeShellCommand(command)).use { it.readBytes() }
+    }
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(650)
+        val folder = "/sdcard/Pictures/RecheckLog"
+        shell("mkdir -p $folder && screencap -p $folder/$name.png")
+        val pfd = device.executeShellCommand("cat $folder/$name.png")
+        val bytes = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        assertTrue(bytes.size > 10000 && bytes[1].toInt() == 80)
+    }
+
+    @Test fun blueprintScreensAndLanguages() {
+        ready()
+        val model = vm
+        compose.onNodeWithText("Oakridge Unit 4B").assertIsDisplayed()
+        capture("walk-light")
+        compose.runOnIdle { model.forceDark = true }
+        capture("walk-dark")
+        compose.runOnIdle { model.forceDark = false }
+        compose.onNodeWithTag("tab1").performClick()
+        compose.onNodeWithTag("curtain").assertIsDisplayed()
+        capture("recheck")
+        compose.onNodeWithTag("curtain").performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("compare1").performClick()
+        compose.onNodeWithTag("curtain").assertDoesNotExist()
+        compose.onNodeWithTag("compare0").performClick()
+        compose.onNodeWithTag("tab2").performClick()
+        compose.waitUntil(45000) { compose.onAllNodesWithTag("pdf").fetchSemanticsNodes().isNotEmpty() }
+        capture("handover")
+        compose.onNodeWithTag("tab0").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Language").assertIsDisplayed()
+        capture("settings")
+        compose.onNodeWithText("RecheckLog Pro").performClick()
+        compose.onNodeWithText("Compare plans").assertIsDisplayed()
+        capture("paywall")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Progress Share Card").performClick()
+        compose.onNodeWithText("Hide client & address").assertExists()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("share-preview").fetchSemanticsNodes().isNotEmpty() }
+        capture("sharecard")
+        compose.onNodeWithContentDescription("Back").performClick()
+        for (code in listOf("zh-Hant", "ja", "de")) {
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Language").performClick()
+            compose.onNodeWithTag(code).performScrollTo().performClick()
+            compose.waitUntil(10000) { model.ledger?.language == code }
+            compose.runOnIdle { model.pop() }
+            compose.onNodeWithText(when (code) { "ja" -> "巡回"; "de" -> "Rundgang"; else -> "巡檢" }).assertIsDisplayed()
+            capture("walk-$code")
+            language("en")
+        }
+    }
+
+    @Test fun editorFlushesLatestTextAndAcceptsOnlyOneVerification() {
+        ready()
+        val model = vm
+        val initial = requireNotNull(model.ledger)
+        val job = Job("Test", rooms = listOf("Room"), trades = listOf("Trade"))
+        try {
+            compose.runOnIdle {
+                model.change({ model.go(Screen.EDIT) }) { it.add(job, true).begin() }
+            }
+            compose.waitUntil(10000) { model.screen == Screen.EDIT }
+            compose.onNodeWithText("Save").assertIsNotEnabled()
+            compose.onNodeWithText("Defect title").performTextInput("Outlet")
+            compose.onNodeWithText("Save").assertIsEnabled()
+            compose.runOnIdle {
+                repeat(20) { n -> model.draftText { it.copy(note = "Visit $n") } }
+                model.flush()
+            }
+            compose.waitUntil(10000) { model.store.read().draft?.note == "Visit 19" }
+            compose.runOnIdle {
+                model.draftText { it.copy(note = "Before save") }
+                model.save(Status.OPEN)
+                model.save(Status.OPEN)
+            }
+            compose.waitUntil(10000) { !model.saving && model.screen == Screen.HOME }
+            compose.runOnIdle {
+                model.verify(1)
+                model.verify(1)
+            }
+            compose.waitUntil(10000) { !model.saving }
+            val visits = model.store.read().job.issues.single().visits
+            assertEquals("Before save", visits.first().note)
+            assertEquals(listOf(Status.OPEN, Status.VERIFIED), visits.map { it.status })
+            assertEquals(0, model.error)
+        } finally {
+            compose.waitUntil(10000) { !model.saving }
+            compose.runOnIdle { model.change({ model.home() }) { initial } }
+            compose.waitUntil(10000) { model.ledger == initial }
+        }
+    }
+
+    @Test fun nativePdfAndFileProvider() {
+        ready()
+        val host = compose.activity
+        val store = host.vm.store
+        val job = host.vm.ledger!!.job
+        val reports = Reports(host, store)
+        for (paper in Paper.entries) {
+            val file = reports.pdf(job.copy(archived = true), paper)
+            val page = render(file, 0)
+            assertTrue(page.count > 1)
+            assertEquals(paper.w * 2, page.image.width)
+            assertEquals(paper.h * 2, page.image.height)
+            assertNotEquals(Color.WHITE, page.image.getPixel(68, 64))
+            val uri = host.uriFor(file)
+            assertEquals("content", uri.scheme)
+            requireNotNull(host.contentResolver.openInputStream(uri)).use {
+                val header = ByteArray(4)
+                assertEquals(4, it.read(header))
+                assertEquals("%PDF", String(header))
+            }
+            val delta = reports.pdf(job, paper, Scope("Electrical", 1))
+            assertTrue(render(delta, 0).count < page.count)
+            assertTrue(file.exists())
+        }
+    }
+
+    @Test fun tcPdf01NativeMixedEvidenceKeepsRatiosAndOriginals() {
+        ready()
+        val host = compose.activity
+        val store = Store(File(host.cacheDir, uid()))
+        try {
+            val base = Job("Inspection")
+            val photos = listOf(960 to 540, 540 to 960).map { (w, h) ->
+                val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                image.eraseColor(Color.MAGENTA)
+                Photo().also { photo ->
+                    atomic(store.file(base, photo)) { check(image.compress(Bitmap.CompressFormat.JPEG, 100, it)) }
+                    image.recycle()
+                }
+            }
+            val items = listOf("Electrical", "Paint", "Drywall", "Plumbing").mapIndexed { i, trade ->
+                val visit = Visit(1, note = "Kitchen 浴室 Küche ".repeat(25),
+                    photos = if (i == 0) photos else emptyList())
+                Issue(i + 1, "Fixture", "Room", trade, listOf(visit))
+            }
+            val job = base.copy(issues = items)
+            val hashes = photos.map { store.file(job, it).readBytes().contentHashCode() }
+            for (paper in Paper.entries) {
+                val file = Reports(host, store).pdf(job, paper)
+                val image = render(file, 0).image
+                val pixels = IntArray(image.width * image.height)
+                image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                for ((i, expected) in listOf(16.0 / 9, 9.0 / 16).withIndex()) {
+                    var left = image.width
+                    var top = image.height
+                    var right = -1
+                    var bottom = -1
+                    for (y in 0 until image.height) {
+                        for (x in i * image.width / 2 until (i + 1) * image.width / 2) {
+                            val pixel = pixels[y * image.width + x]
+                            if (Color.red(pixel) > 200 && Color.green(pixel) < 60 && Color.blue(pixel) > 200) {
+                                left = minOf(left, x)
+                                top = minOf(top, y)
+                                right = maxOf(right, x)
+                                bottom = maxOf(bottom, y)
+                            }
+                        }
+                    }
+                    assertTrue(right > left && bottom > top)
+                    val actual = (right - left + 1).toDouble() / (bottom - top + 1)
+                    assertTrue("Rendered aspect ratio $actual, expected $expected", abs(actual / expected - 1) <= .02)
+                }
+                image.recycle()
+            }
+            assertEquals(hashes, photos.map { store.file(job, it).readBytes().contentHashCode() })
+        } finally {
+            store.root.deleteRecursively()
+        }
+    }
+}

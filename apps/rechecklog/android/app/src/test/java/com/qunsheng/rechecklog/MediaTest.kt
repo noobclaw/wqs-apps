@@ -1,0 +1,221 @@
+package com.qunsheng.rechecklog
+
+import android.graphics.*
+import org.apache.pdfbox.pdmodel.*
+import org.apache.pdfbox.pdmodel.common.PDRectangle
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
+import org.apache.pdfbox.rendering.PDFRenderer
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.*
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.math.abs
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MediaTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val store by lazy { Store(folder.newFolder()) }
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val reports get() = Reports(context, store)
+    private val base = Job("Unit 4B", "Sensitive Client", "Secret Street")
+
+    @Test fun localizedSampleUsesCanonicalFieldsWhenEditingAndRechecking() {
+        val item = Issue(7, "Misaligned outlet", "Kitchen", "Electrical", listOf(Visit(1)))
+        val state = Ledger(listOf(base.copy(sample = true, issues = listOf(item))))
+        val config = android.content.res.Configuration(context.resources.configuration)
+        config.setLocale(java.util.Locale.GERMAN)
+        val displayed = state.forDisplay(context.createConfigurationContext(config)).job.issues.single()
+        assertEquals("Küche", displayed.room)
+        val edited = state.begin(displayed.number).save(false)
+        assertEquals(item, edited.job.issues.single())
+        val checked = edited.verify(displayed.number, false)
+        store.persist(checked)
+        assertEquals(item.room, store.read().job.issues.single().room)
+        assertEquals(item.title, store.read().job.issues.single().title)
+    }
+
+    @Test fun futureJournalAndArchiveFieldsAreIgnored() {
+        val journal = File(store.root, "journal.json")
+        val state = Ledger(listOf(base))
+        store.persist(state)
+        journal.writeText(journal.readText().replaceFirst("{", """{"future":true,"""))
+        assertEquals(state, store.read())
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use {
+            it.putNextEntry(ZipEntry("job.json"))
+            it.write("""{"name":"Site","future":{"version":2}}""".toByteArray())
+        }
+        assertEquals("Site", store.restore(bytes.toByteArray().inputStream()).name)
+    }
+
+    private fun hash(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).toList()
+    private fun jpeg(w: Int, h: Int, color: Int = Color.MAGENTA): ByteArray {
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(color)
+        val out = ByteArrayOutputStream()
+        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out))
+        bitmap.recycle()
+        return out.toByteArray()
+    }
+
+    private fun fixture(): Job {
+        val items = listOf("Electrical", "Plumbing", "Drywall", "Paint").mapIndexed { i, trade ->
+            val photos = listOf(960 to 540, 540 to 960).map { (w, h) ->
+                Photo().also { store.importPhoto(base, it, jpeg(w, h).inputStream()) }
+            }
+            val visit = Visit(1, note = "检査 Küche 日本語 · baño ".repeat(24), photos = photos)
+            Issue(i + 1, "Fixture $i", "Bath", trade, listOf(visit))
+        }
+        return base.copy(issues = items)
+    }
+
+    @Test fun tcCap01DraftSurvivesRecreation() {
+        val photo = Photo()
+        val draft = Draft(1, "Kitchen", "Electrical", "Faceplate", pending = photo)
+        store.persist(Ledger(listOf(base), draft = draft))
+        store.capture(photo).writeBytes(jpeg(900, 500))
+        val stray = store.file(base, Photo()).apply { parentFile!!.mkdirs(); writeText("incomplete") }
+        val restarted = Store(store.root)
+        assertEquals(draft, restarted.open(context).draft)
+        assertFalse(stray.exists())
+        assertTrue(restarted.capture(photo).exists())
+    }
+
+    @Test fun tcCap03And04FiveDistinctPhotosVectorOnly() {
+        val photos = List(5) { i ->
+            val p = Photo()
+            val bytes = if (i % 2 == 0) jpeg(720, 360, Color.rgb(i * 40, 20, 20))
+                else jpeg(360, 720, Color.rgb(i * 40, 40, 20))
+            store.importPhoto(base, p, bytes.inputStream())
+            p
+        }
+        val before = photos.map { hash(store.file(base, it)) }
+        assertEquals(5, before.distinct().size)
+        val marks = Tool.entries.map { Mark(it, .4f, .6f) }
+        val draft = Draft(1, "Bath", "Paint", "Wall", photos = photos.map { it.copy(marks = marks) })
+        store.persist(Ledger(listOf(base), draft = draft).save(false))
+        val restored = Store(store.root).open(context).job
+        assertEquals(5, restored.photos.map { it.id }.distinct().size)
+        assertEquals(marks, restored.photos.first().marks)
+        reports.draw(restored, Paper.A4, null) { Canvas(Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888)) }
+        assertEquals(before, restored.photos.map { hash(store.file(base, it)) })
+        assertThrows(IllegalArgumentException::class.java) { draft.copy(photos = List(8) { Photo() }).attach(Photo()) }
+    }
+
+    @Test fun tcMem01Stress200Issues600Photos() {
+        val bytes = jpeg(1600, 900)
+        val items = List(200) { i ->
+            val photos = List(3) { Photo().also { p -> atomic(store.file(base, p)) { it.write(bytes) } } }
+            Issue(i + 1, "Outlet", "Kitchen", "Electrical", listOf(Visit(1, photos = photos)))
+        }
+        store.persist(Ledger(listOf(base.copy(issues = items))))
+        val fresh = Store(store.root)
+        val job = fresh.open(context).job
+        assertEquals(200, job.issues.size)
+        assertEquals(600, job.photos.size)
+        job.photos.forEach { photo ->
+            val bitmap = fresh.thumb(job, photo)
+            assertTrue(maxOf(bitmap.width, bitmap.height) in 1..400)
+            assertTrue(fresh.cacheBytes <= 12 * 1024 * 1024)
+        }
+    }
+
+    // Robolectric lacks the framework PDF JNI. Exercise the production page layout
+    // on native canvases, encode those pages with PDFBox and read them independently.
+    // The API 35 suite additionally uses the actual PdfDocument and PdfRenderer.
+    private fun export(job: Job, paper: Paper, target: File, scope: Scope? = null) {
+        val pages = mutableListOf<Bitmap>()
+        reports.draw(job, paper, scope) {
+            val image = Bitmap.createBitmap(paper.w, paper.h, Bitmap.Config.ARGB_8888)
+            image.eraseColor(Color.WHITE)
+            pages.add(image)
+            Canvas(image)
+        }
+        PDDocument().use { pdf ->
+            pages.forEach { image ->
+                val page = PDPage(PDRectangle(paper.w.toFloat(), paper.h.toFloat()))
+                pdf.addPage(page)
+                val bytes = ByteArrayOutputStream()
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+                val x = PDImageXObject.createFromByteArray(pdf, bytes.toByteArray(), "page")
+                PDPageContentStream(pdf, page).use { it.drawImage(x, 0f, 0f) }
+            }
+            val serialized = ByteArrayOutputStream()
+            pdf.save(serialized)
+            atomic(target) { it.write(serialized.toByteArray()) }
+        }
+    }
+
+    @Test fun tcMem02InterruptedPdfAndRetry() {
+        val file = File(store.root, "last.pdf")
+        export(base, Paper.A4, file)
+        val original = hash(file)
+        assertThrows(IOException::class.java) {
+            atomic(file) { it.write(byteArrayOf(1, 2)); throw IOException("full") }
+        }
+        assertEquals(original, hash(file))
+        PDDocument.load(file).use { assertEquals(1, it.numberOfPages) }
+        export(base, Paper.LETTER, file)
+        assertNotEquals(original, hash(file))
+        assertTrue(store.root.listFiles()!!.none { it.extension == "tmp" })
+    }
+
+    @Test fun tcRec03AndPdf01AspectFit() {
+        for ((w, h) in listOf(1600 to 900, 900 to 1600, 100 to 100)) {
+            val box = aspectFit(w, h, RectF(12f, 10f, 315f, 233f))
+            assertTrue(abs(box.width() / box.height() / (w.toFloat() / h) - 1) <= .02f)
+            assertTrue(box.width() <= 303.01f && box.height() <= 223.01f)
+        }
+    }
+
+    @Test fun tcPdf01And03BothPapersFreeFullReport() {
+        val job = fixture().copy(archived = true)
+        for ((paper, w, h) in listOf(Triple(Paper.LETTER, 612, 792), Triple(Paper.A4, 595, 842))) {
+            val file = File(store.root, "closeout.pdf")
+            export(job, paper, file)
+            PDDocument.load(file).use { pdf ->
+                assertTrue(pdf.numberOfPages >= 2)
+                val reader = PDFRenderer(pdf)
+                for (i in 0 until pdf.numberOfPages) {
+                    assertEquals(w, pdf.getPage(i).mediaBox.width.toInt())
+                    assertEquals(h, pdf.getPage(i).mediaBox.height.toInt())
+                    val image = reader.renderImage(i)
+                    assertNotEquals(Color.WHITE, image.getRGB(34, 32))
+                }
+            }
+        }
+    }
+
+    @Test fun tcShr01DefaultMask() {
+        val hidden = reports.card(base)
+        assertEquals(1080, hidden.width)
+        assertEquals(1350, hidden.height)
+        assertTrue(hidden.sameAs(reports.card(base.copy(client = "Other", address = "Another"))))
+        assertFalse(hidden.sameAs(reports.card(base, false)))
+    }
+
+    @Test fun tcBak01ZipRoundTripAndTraversal() {
+        val job = fixture().basic(1, Status.VERIFIED)
+        val archive = ByteArrayOutputStream()
+        store.backup(job, archive)
+        val other = Store(folder.newFolder())
+        val restored = other.restore(archive.toByteArray().inputStream())
+        other.persist(Ledger(listOf(restored)))
+        assertEquals(job.issues, other.open(context).job.issues)
+        for (p in job.photos) assertEquals(hash(store.file(job, p)), hash(other.file(restored, p)))
+        val bad = ByteArrayOutputStream()
+        ZipOutputStream(bad).use { it.putNextEntry(ZipEntry("../escape")) }
+        assertThrows(IllegalArgumentException::class.java) { other.restore(bad.toByteArray().inputStream()) }
+        assertFalse(File(other.root, "escape").exists())
+    }
+}
