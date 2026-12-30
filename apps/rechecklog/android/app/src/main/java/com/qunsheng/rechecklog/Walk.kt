@@ -299,7 +299,7 @@ import kotlin.math.abs
                 }, containerColor = Amber,
                     contentColor = Graphite, shape = RoundedCornerShape(30.dp)) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(22.dp))
-                    Text(s(R.string.log), Modifier.padding(start = 6.dp).testTag("log-label"),
+                    Text(s(R.string.log), Modifier.padding(start = 6.dp).width(IntrinsicSize.Max).testTag("log-label"),
                         fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Graphite,
                         maxLines = 1, softWrap = false)
                 }

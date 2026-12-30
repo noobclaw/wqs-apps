@@ -82,8 +82,8 @@ val languages = linkedMapOf(
                 Txt("RecheckLog Pro", 17, Color.White, true)
                 val detail = play.price ?: if (play.isPro) null else s(R.string.unavailable)
                 Text(listOfNotNull(s(R.string.one_year), detail).joinToString(" · "),
-                    modifier = Modifier.testTag("plan-subtitle"),
-                    fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xffdce0e6),
+                    modifier = Modifier.fillMaxWidth().testTag("plan-subtitle"),
+                    fontSize = 12.sp, lineHeight = 18.sp, letterSpacing = 0.sp, color = Color(0xffdce0e6),
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             if (play.isPro) Txt(s(R.string.active), 12, Color(0xff46d59f), true)

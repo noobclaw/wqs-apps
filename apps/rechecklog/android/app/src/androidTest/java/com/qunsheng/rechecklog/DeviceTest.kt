@@ -79,8 +79,12 @@ class DeviceTest {
         compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertEquals(tag, 1, layout.lineCount)
-        assertFalse(tag, layout.hasVisualOverflow || layout.isLineEllipsized(0))
+        val ellipsized = layout.isLineEllipsized(0)
+        val details = "$tag: widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight} " +
+            "ellipsized=$ellipsized size=${layout.size} constraints=${layout.layoutInput.constraints} " +
+            "text='${layout.layoutInput.text}'"
+        assertEquals(details, 1, layout.lineCount)
+        assertFalse(details, layout.hasVisualOverflow || ellipsized)
     }
 
     @Test fun blueprintScreensAndLanguages() {
