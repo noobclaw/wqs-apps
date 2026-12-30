@@ -98,6 +98,7 @@
 "compare" = "複数訪問の比較";
 "cross" = "全現場の未対応";
 "zip" = "ZIP 保存と復元";
+"annual" = "年間プラン";
 "year" = "1 年";
 "pitch" = "再訪時の写真を比較し、工種別に共有。";
 "subscribe" = "年間登録";
@@ -113,3 +114,4 @@
 "feedback" = "サポートへの意見";
 "proofNeeded" = "再開する前にメモか写真を追加してください。";
 "previous" = "前回保存した PDF を共有";
+"otherTrades" = "その他の工種";

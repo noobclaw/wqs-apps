@@ -33,6 +33,9 @@ final class Screens: XCTestCase {
         tap("recheck")
         XCTAssertTrue(app.buttons["switchMode"].waitForExistence(timeout:8))
         capture("recheck")
+        let note = app.staticTexts["inspectionNote"]
+        XCTAssertTrue(note.exists)
+        XCTAssertLessThanOrEqual(note.frame.maxY,app.buttons["reopen"].frame.minY)
         let curtain = app.descendants(matching:.any)["curtain"].firstMatch
         XCTAssertTrue(curtain.waitForExistence(timeout:5))
         curtain.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).press(forDuration:0.2,
@@ -44,6 +47,9 @@ final class Screens: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:share)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:30),.completed)
         capture("handover")
+        let progress = app.buttons["progressCard"]
+        XCTAssertTrue(progress.isHittable)
+        XCTAssertLessThanOrEqual(progress.frame.maxY,app.buttons["walk"].frame.minY + 1)
         tap("walk")
         tap("settings")
         XCTAssertTrue(app.buttons["plans"].waitForExistence(timeout:10))
@@ -51,6 +57,9 @@ final class Screens: XCTestCase {
         tap("plans")
         XCTAssertTrue(app.staticTexts["Compare plans"].waitForExistence(timeout:10))
         capture("paywall")
+        let terms = app.descendants(matching:.any)["legalTerms"].firstMatch
+        XCTAssertTrue(terms.isHittable)
+        XCTAssertLessThanOrEqual(terms.frame.maxY,app.windows.firstMatch.frame.maxY)
         app.terminate()
         launch()
         tap("sharecard")

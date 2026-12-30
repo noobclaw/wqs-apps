@@ -98,6 +98,7 @@
 "compare" = "Terminvergleich";
 "cross" = "Projektübergreifende Liste";
 "zip" = "ZIP-Sicherung und Import";
+"annual" = "Jahresabo";
 "year" = "1 Jahr";
 "pitch" = "Termine vergleichen und Änderungen je Gewerk teilen.";
 "subscribe" = "Jahresabo";
@@ -113,3 +114,4 @@
 "feedback" = "Feedback an Support";
 "proofNeeded" = "Vor dem Öffnen Notiz oder Foto hinzufügen.";
 "previous" = "Letztes PDF teilen";
+"otherTrades" = "Weitere Gewerke";

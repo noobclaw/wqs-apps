@@ -98,6 +98,7 @@
 "compare" = "Comparar visitas";
 "cross" = "Cola de obras";
 "zip" = "Copia y restauración ZIP";
+"annual" = "Plan anual";
 "year" = "1 año";
 "pitch" = "Compara visitas y comparte cambios por oficio.";
 "subscribe" = "Suscripción anual";
@@ -113,3 +114,4 @@
 "feedback" = "Comentarios al soporte";
 "proofNeeded" = "Añade una nota o foto antes de reabrir.";
 "previous" = "Compartir último PDF";
+"otherTrades" = "Otros oficios";

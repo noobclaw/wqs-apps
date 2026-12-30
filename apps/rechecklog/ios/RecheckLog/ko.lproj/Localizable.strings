@@ -98,6 +98,7 @@
 "compare" = "여러 방문 비교";
 "cross" = "전체 현장 대기열";
 "zip" = "ZIP 백업 및 복원";
+"annual" = "연간 요금제";
 "year" = "1년";
 "pitch" = "재방문을 비교하고 공종별 변경을 공유하세요.";
 "subscribe" = "연간 구독";
@@ -113,3 +114,4 @@
 "feedback" = "지원 의견";
 "proofNeeded" = "재개하려면 메모나 사진을 추가하세요.";
 "previous" = "마지막 PDF 공유";
+"otherTrades" = "기타 공종";

@@ -98,6 +98,7 @@
 "compare" = "Comparar visitas";
 "cross" = "Fila de obras";
 "zip" = "Backup e restauração ZIP";
+"annual" = "Plano anual";
 "year" = "1 ano";
 "pitch" = "Compare visitas e compartilhe por especialidade.";
 "subscribe" = "Assinatura anual";
@@ -113,3 +114,4 @@
 "feedback" = "Opinião para suporte";
 "proofNeeded" = "Adicione uma nota ou foto antes de reabrir.";
 "previous" = "Compartilhar último PDF";
+"otherTrades" = "Outras especialidades";

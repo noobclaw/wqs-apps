@@ -98,6 +98,7 @@
 "compare" = "多次巡檢比較";
 "cross" = "跨專案待辦";
 "zip" = "ZIP 備份與還原";
+"annual" = "年度方案";
 "year" = "1 年";
 "pitch" = "比較複檢照片，依工種分享異動。";
 "subscribe" = "按年訂閱";
@@ -113,3 +114,4 @@
 "feedback" = "支援與回饋";
 "proofNeeded" = "請新增複檢備註或照片後再重開。";
 "previous" = "分享上次儲存的 PDF";
+"otherTrades" = "其他工種";

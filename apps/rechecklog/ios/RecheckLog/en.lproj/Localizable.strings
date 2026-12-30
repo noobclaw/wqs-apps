@@ -98,6 +98,7 @@
 "compare" = "Multi-visit comparison";
 "cross" = "Cross-job queue";
 "zip" = "ZIP backup & restore";
+"annual" = "Annual plan";
 "year" = "1 Year";
 "pitch" = "Compare return visits. Share changes by trade.";
 "subscribe" = "Subscribe Annually";
@@ -113,3 +114,4 @@
 "feedback" = "Support feedback";
 "proofNeeded" = "Add a return note or photo before reopening.";
 "previous" = "Share last saved PDF";
+"otherTrades" = "Other trades";

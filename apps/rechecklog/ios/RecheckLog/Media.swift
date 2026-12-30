@@ -43,8 +43,9 @@ enum Media {
         ] as CFDictionary) else { throw FieldError.media }
         return try jpeg(image)
     }
-    static func fit(_ image: CGImage, in box: CGRect) -> CGRect {
-        let scale = min(box.width/CGFloat(image.width),box.height/CGFloat(image.height))
+    static func fit(_ image: CGImage, in box: CGRect, aspectFill: Bool = false) -> CGRect {
+        let sx = box.width/CGFloat(image.width), sy = box.height/CGFloat(image.height)
+        let scale = aspectFill ? max(sx,sy) : min(sx,sy)
         let w = CGFloat(image.width)*scale, h = CGFloat(image.height)*scale
         return CGRect(x:box.midX-w/2,y:box.midY-h/2,width:w,height:h)
     }
@@ -120,11 +121,11 @@ enum Demonstration {
         } else {
             slab(0,0,800,800,type == 2 ? [0xc1b59f,0xe5dac8,0xa89986] : [0x9da9a3,0x697671,0x45534f])
             if type != 2 {
-                c.translateBy(x:-30,y:260)
+                c.translateBy(x:-12,y:-63)
                 c.rotate(by:0.16)
             }
-            slab(0,398,950,420,[0x534136,0x9e7356,0x503828])
-            slab(0,400,950,type == 2 ? 118 : 292,[0x978979,0xfffcf2,0xcabca9,0xfffaf1,0xe5dbcd,0xbbaa97,0x48362a],vertical:true)
+            slab(0,398,1050,520,[0x534136,0x9e7356,0x503828])
+            slab(0,400,1050,type == 2 ? 118 : 318,[0x978979,0xfffcf2,0xcabca9,0xfffaf1,0xe5dbcd,0xbbaa97,0x48362a],vertical:true)
             if type == 2 {
                 slab(464,517,120,290,[0x6b5849,0xede3d4,0xfffaf1,0xb9ac99])
                 if !repaired {
@@ -137,10 +138,28 @@ enum Demonstration {
                     }
                 }
             } else if !repaired {
-                for i in 0..<80 {
-                    let x = CGFloat(201+i*5), y = CGFloat(448+i*71%50)
-                    line([CGPoint(x:x,y:y),CGPoint(x:x+28,y:y+11)],CGFloat(8+i%18),[0x896347,0xbd8e66,0x664937][i%3])
+                // A broken paint edge reveals the darker wood beneath the primer.
+                func chip(_ x: CGFloat, _ y: CGFloat, scale: CGFloat) {
+                    let outline = [(0,18),(27,11),(29,0),(43,9),(64,5),(80,10),(104,3),
+                                   (112,21),(137,27),(128,36),(139,55),(99,51),(86,63),
+                                   (76,51),(40,56),(34,41),(17,42)]
+                    let points = outline.map { point in
+                        CGPoint(x:x+CGFloat(point.0)*scale,y:y+CGFloat(point.1)*scale)
+                    }
+                    c.addLines(between:points)
+                    c.closePath()
+                    c.setFillColor(color(0x926746))
+                    c.setStrokeColor(color(0xfffbed))
+                    c.setLineWidth(6)
+                    c.drawPath(using:.fillStroke)
+                    line(Array(points.prefix(9)),4,0x68482e)
+                    line([points[15],points[10]],3,0xb9916d)
                 }
+                chip(244,445,scale:0.72)
+                chip(342,431,scale:1.26)
+                chip(515,457,scale:0.85)
+                chip(410,524,scale:0.32)
+                chip(645,471,scale:0.19)
             }
         }
         guard let bytes = c.data?.assumingMemoryBound(to:UInt8.self) else { throw FieldError.media }

@@ -166,10 +166,27 @@ final class RecheckLogTests: XCTestCase {
                 let frame = Media.fit(image,in:CGRect(x:0,y:0,width:width,height:300))
                 XCTAssertEqual(frame.width/frame.height,CGFloat(image.width)/CGFloat(image.height),accuracy:0.001)
                 XCTAssertLessThanOrEqual(frame.height,300.01)
+                let crop = Media.fit(image,in:CGRect(x:0,y:0,width:70,height:70),aspectFill:true)
+                XCTAssertTrue(crop.width >= 69.99 && crop.height >= 69.99)
+                XCTAssertEqual(crop.midX,35,accuracy:0.001)
+                XCTAssertEqual(crop.midY,35,accuracy:0.001)
+                XCTAssertEqual(crop.width/crop.height,CGFloat(image.width)/CGFloat(image.height),accuracy:0.001)
             }
         }
     }
     func test_TC_PDF_01() throws {
+        let demo = Journal(root:root.appendingPathComponent("Sample"))
+        let sample = try XCTUnwrap(demo.job)
+        let report = Report(job:sample,disk:demo.disk,paper:.letter,t:en)
+        XCTAssertEqual(report.issues.prefix(4).map(\.number),[4,11,15,18])
+        let original = try XCTUnwrap(report.issues.first?.first.photos.first)
+        XCTAssertEqual(en.visitDay(original.time),"Dec 18")
+        XCTAssertEqual(en.reportStamp(original.time),"Dec 18 · 14:08 UTC")
+        try report.write(to:report.destination)
+        let preview = try XCTUnwrap(PDFDocument(url:report.destination))
+        let pageOne = try XCTUnwrap(preview.page(at:0)?.string)
+        for tag in ["#004","#011","#015","#018"] { XCTAssertTrue(pageOne.contains(tag)) }
+        XCTAssertFalse(pageOne.contains("#001"))
         let job = try fixture(8)
         for paper in Paper.allCases {
             let report = Report(job:job,disk:disk,paper:paper,t:en)
@@ -274,6 +291,9 @@ final class RecheckLogTests: XCTestCase {
     func test_TC_SHR_01() throws {
         var job = try fixture()
         var card = ProgressCard(job:job,t:en)
+        let matrix = card.breakdown
+        XCTAssertEqual(matrix.map { $0.name },["Electrical","Plumbing","Drywall","Paint"])
+        XCTAssertEqual(matrix.map { $0.counts.total },[1,1,1,1])
         let png = card.png()
         XCTAssertTrue(card.hideClient)
         XCTAssertTrue(card.identity.isEmpty)

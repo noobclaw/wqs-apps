@@ -12,6 +12,7 @@ extension Color {
     static let concrete = pair(0xf4f4f0,0x10151c), surface = pair(0xffffff,0x18202b)
     static let ink = pair(0x14181f,0xf2f5f8), slate = pair(0x556070,0xb7c3d1)
     static let rule = pair(0xdce0e6,0x344153), steel = pair(0x244b7a,0x99bde8)
+    static let activeTab = pair(0x935600,0xf2a900)
     static let signal = pair(0xd98a00,0xf2a900), safety = rgb(0xf2a900)
     static let seal = pair(0x0f8a5f,0x46d59f), failed = pair(0xd1342f,0xff817b)
     static let verifyFill = rgb(0x0f8159), blackInk = rgb(0x14181f)
@@ -93,15 +94,20 @@ struct Evidence: View {
     let url: URL
     var marks: [Mark] = []
     var limit = 400
+    var aspectFill = false
     var onFrame: (CGRect) -> Void = { _ in }
     @State private var image: CGImage?
     var body: some View {
         GeometryReader { g in
             if let image {
-                let box = Media.fit(image,in:CGRect(origin:.zero,size:g.size))
+                let box = Media.fit(image,in:CGRect(origin:.zero,size:g.size),aspectFill:aspectFill)
                 ZStack {
-                    Image(decorative:image,scale:1).resizable().frame(width:box.width,height:box.height)
-                        .position(x:box.midX,y:box.midY)
+                    let photo = Image(decorative:image,scale:1).resizable()
+                    if aspectFill {
+                        photo.scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()
+                    } else {
+                        photo.frame(width:box.width,height:box.height).position(x:box.midX,y:box.midY)
+                    }
                     Canvas { c,_ in
                         for mark in marks {
                             let p = Path(Media.path(mark,in:box))
@@ -166,6 +172,7 @@ enum Surface: String, Identifiable {
     var id: String { rawValue }
 }
 struct Home: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject var store: Journal
     @EnvironmentObject var prefs: Preferences
     @Environment(\.requestReview) var review
@@ -197,6 +204,7 @@ struct Home: View {
                             VStack(spacing:3) {
                                 Image(systemName:["list.bullet.rectangle.fill","rectangle.split.2x1.fill","doc.text.fill"][i]).font(.title3)
                                 Text(t(key)).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                                    .foregroundStyle(tab == i ? Color.activeTab : .slate)
                             }.foregroundStyle(tab == i ? Color.signal : .slate).frame(maxWidth:.infinity,minHeight:54)
                                 .contentShape(Rectangle())
                         }.accessibilityIdentifier(key)
@@ -219,7 +227,7 @@ struct Home: View {
             case .settings: SettingsView()
             case .jobs: Jobs(tab:$tab,editing:$editing)
             case .card: if let job = store.job { CardView(job:job) }
-            case .pro: Plans()
+            case .pro: Plans(scheme:scheme)
             }
         }
         .sheet(item:$editing) { issue in

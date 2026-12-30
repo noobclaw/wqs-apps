@@ -3,20 +3,21 @@ import PDFKit
 
 struct Matrix: View {
     let job: Job
+    let compact: Bool
     @EnvironmentObject var prefs: Preferences
     var body: some View {
         let stats = Counts(job.items), t = prefs.t
-        VStack(spacing:8) {
+        VStack(spacing:compact ? 5 : 8) {
             HStack {
                 Text(t("matrix")).font(.headline)
                 Spacer()
                 Text("\(stats.verified)/\(stats.total)").font(.mono(14)).foregroundStyle(Color.steel)
             }
-            Grid(horizontalSpacing:12,verticalSpacing:7) {
+            Grid(horizontalSpacing:12,verticalSpacing:compact ? 4 : 7) {
                 ForEach(job.usedTrades,id:\.self) { trade in
                     let c = Counts(job.items.filter { $0.trade == trade })
                     GridRow {
-                        Text(t.field(trade)).font(.subheadline.weight(.medium)).gridColumnAlignment(.leading).frame(maxWidth:113,alignment:.leading)
+                        Text(t.field(trade)).font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium)).gridColumnAlignment(.leading).frame(maxWidth:113,alignment:.leading)
                         Ribbon(counts:c)
                         Text("\(c.verified)/\(c.total)").font(.mono(12)).gridColumnAlignment(.trailing)
                     }
@@ -30,7 +31,7 @@ struct Matrix: View {
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }
             }
-        }.panel()
+        }.panel(compact ? 10 : 14)
     }
 }
 
@@ -58,7 +59,7 @@ struct PDFPageView: View {
                 Button { page += 1 } label: { Image(systemName:"chevron.right").frame(width:44,height:44).background(Color.surface,in:Circle()) }
                     .disabled(page+1 >= (document?.pageCount ?? 0))
             }.padding(12)
-        }.frame(height:275).clipShape(RoundedRectangle(cornerRadius:15))
+        }.clipShape(RoundedRectangle(cornerRadius:15))
         .onChange(of:url,initial:true) { _,value in document = PDFDocument(url:value); page = 0; render() }
         .onChange(of:page) { _,_ in render() }
     }
@@ -88,18 +89,28 @@ struct Handover: View {
     }
     var request: String { report.destination.path+"-"+prefs.language+"-\(retry)" }
     var body: some View {
+        GeometryReader { viewport in
+            let height = viewport.size.height
+            let compact = height < 650
+            let reserved: CGFloat = compact ? 390 : 452
+            content(compact:compact,previewHeight:min(260,max(180,height-reserved)))
+        }
+    }
+
+    private func content(compact: Bool, previewHeight: CGFloat) -> some View {
         ScrollView {
-            VStack(spacing:12) {
+            VStack(spacing:compact ? 5 : 8) {
                 HStack {
-                    Text(t("handover")).font(.system(size:31,weight:.bold))
+                    Text(t("handover")).font(.system(size:compact ? 28 : 31,weight:.bold))
                     Spacer()
+                    if working { ProgressView() }
                     Menu {
                         Button(t("backup")) { exportZip() }
                         Button(t("import")) { if billing.isPro { importing = true } else { modal = .pro } }
                     } label: { Image(systemName:"archivebox").font(.title3).frame(width:44,height:44) }
-                    .accessibilityLabel(t("backup"))
+                    .disabled(working).accessibilityLabel(t("backup"))
                 }
-                Matrix(job:job)
+                Matrix(job:job,compact:compact)
                 Picker("",selection:Binding(get:{ filtered },set:{ value in
                     if value && !billing.isPro { modal = .pro } else { delta = value }
                 })) {
@@ -125,14 +136,14 @@ struct Handover: View {
                         ForEach(Paper.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).frame(width:158)
                 }
-                if let pdf { PDFPageView(url:pdf) }
+                if let pdf { PDFPageView(url:pdf).frame(height:previewHeight) }
                 else if failed {
                     Text(t("diskError"))
                     Button(t("retry")) { retry += 1 }
                     if PDFDocument(url:report.destination) != nil {
                         Button(t("previous")) { share = SharedFile(url:report.destination) }
                     }
-                } else { ProgressView().frame(height:275) }
+                } else { ProgressView().frame(height:previewHeight) }
                 Button { if let pdf { share = SharedFile(url:pdf) } } label: {
                     Label(t("sharePDF"),systemImage:"square.and.arrow.up").action()
                 }.disabled(pdf == nil).accessibilityIdentifier("sharePDF")
@@ -141,13 +152,11 @@ struct Handover: View {
                         Label(t("card"),systemImage:"photo.on.rectangle")
                         Text("1080×1350").font(.mono(11))
                         Text(t("free")).foregroundStyle(Color.seal).font(.caption.bold())
+                            .padding(.horizontal,7).padding(.vertical,3).background(Color.seal.opacity(0.1),in:Capsule())
                         Image(systemName:"eye.slash")
-                    }.font(.subheadline.bold()).frame(minHeight:44)
-                }
-                if working { ProgressView() }
-                Button(t("backup")+" · Pro") { exportZip() }.disabled(working)
-                Button(t("import")+" · Pro") { if billing.isPro { importing = true } else { modal = .pro } }.disabled(working)
-            }.padding(.horizontal,16).padding(.vertical,8)
+                    }.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8).frame(minHeight:44)
+                }.accessibilityIdentifier("progressCard")
+            }.padding(.horizontal,16).padding(.vertical,compact ? 2 : 6)
         }
         .task(id:request) {
             pdf = nil

@@ -13,7 +13,9 @@ func entitled(productID: String, revocationDate: Date?, expirationDate: Date?, n
 
 struct Catalog {
     let bundle: Bundle
+    let locale: Locale
     init(_ language: String) {
+        locale = Locale(identifier:language)
         bundle = Bundle.main.url(forResource: language, withExtension: "lproj").flatMap(Bundle.init(url:)) ?? .main
     }
     func callAsFunction(_ key: String) -> String {

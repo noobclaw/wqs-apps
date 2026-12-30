@@ -98,6 +98,7 @@
 "compare" = "多次巡检对比";
 "cross" = "跨项目待办";
 "zip" = "ZIP 备份与恢复";
+"annual" = "年度方案";
 "year" = "1 年";
 "pitch" = "对比复检照片，按工种分享变更。";
 "subscribe" = "按年订阅";
@@ -113,3 +114,4 @@
 "feedback" = "支持与反馈";
 "proofNeeded" = "请添加复检备注或照片后再重开。";
 "previous" = "分享上次保存的 PDF";
+"otherTrades" = "其他工种";

@@ -98,6 +98,7 @@
 "compare" = "Confronto visite";
 "cross" = "Coda cantieri";
 "zip" = "Backup e ripristino ZIP";
+"annual" = "Piano annuale";
 "year" = "1 anno";
 "pitch" = "Confronta le visite e condividi le modifiche per mestiere.";
 "subscribe" = "Abbonamento annuale";
@@ -113,3 +114,4 @@
 "feedback" = "Feedback al supporto";
 "proofNeeded" = "Aggiungi una nota o foto prima di riaprire.";
 "previous" = "Condividi ultimo PDF";
+"otherTrades" = "Altri mestieri";

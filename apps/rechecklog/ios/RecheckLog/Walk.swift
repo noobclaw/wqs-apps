@@ -30,7 +30,7 @@ struct Walk: View {
             }.font(.title3).padding(.horizontal,16).padding(.vertical,6).buttonStyle(.plain)
             List {
                 Section {
-                    GaugePanel(job:job).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    GaugePanel(job:job).padding(.horizontal,16).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }.listRowSeparator(.hidden)
                 Section {
                     ScrollView(.horizontal,showsIndicators:false) {
@@ -42,15 +42,18 @@ struct Walk: View {
                                 Button { name = ""; adding = true } label: { Text("+ "+t("room")).chip(false) }
                             }
                         }
-                    }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    }.contentMargins(.horizontal,16,for:.scrollContent)
+                        .listRowSeparator(.hidden)
+                        .buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
                 Section { rows(visible.filter { $0.state != .verified }) }
                 if expanded { Section { rows(closed) } }
                 if visible.isEmpty {
                     Text(t("empty")).foregroundStyle(Color.slate).listRowBackground(Color.clear)
                 }
-            }.listStyle(.insetGrouped).listSectionSpacing(6).scrollContentBackground(.hidden)
-                .contentMargins(.top,3,for:.scrollContent).contentMargins(.horizontal,16,for:.scrollContent)
+            }.listStyle(.plain).listSectionSpacing(6).scrollContentBackground(.hidden)
+                .contentMargins(.top,3,for:.scrollContent).contentMargins(.horizontal,0,for:.scrollContent)
+            Divider()
             HStack {
                 Button { withAnimation { expanded.toggle() } } label: {
                     HStack(spacing:6) {
@@ -76,6 +79,7 @@ struct Walk: View {
                     }.accessibilityIdentifier("log")
                 }
             }.padding(.horizontal,16).padding(.vertical,10).lineLimit(1).minimumScaleFactor(0.8)
+                .background(Color.surface.opacity(0.48))
         }
         .alert(t("room"),isPresented:$adding) {
             TextField(t("room"),text:$name)
@@ -96,7 +100,7 @@ struct Walk: View {
                 HStack(spacing:12) {
                     ZStack(alignment:.bottomLeading) {
                         if let photo = item.first.photos.first {
-                            Evidence(url:store.disk.url(job.id,photo),marks:photo.marks)
+                            Evidence(url:store.disk.url(job.id,photo),marks:photo.marks,aspectFill:true)
                         } else { Color.rule.overlay(Image(systemName:"camera").foregroundStyle(Color.steel)) }
                         Text(item.tag).font(.mono(11)).padding(4).foregroundStyle(.white)
                             .background(Color.blackInk,in:RoundedRectangle(cornerRadius:5)).padding(2)
@@ -118,7 +122,19 @@ struct Walk: View {
                     Spacer(minLength:0)
                     Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(Color.slate)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).listRowInsets(EdgeInsets(top:10,leading:11,bottom:10,trailing:12)).listRowBackground(Color.surface)
+            }.buttonStyle(.plain)
+            .listRowInsets(EdgeInsets(top:10,leading:27,bottom:10,trailing:28))
+            .listRowSeparator(.hidden)
+            .listRowBackground(
+                UnevenRoundedRectangle(topLeadingRadius:item.id == items.first?.id ? 17 : 0,
+                                       bottomLeadingRadius:item.id == items.last?.id ? 17 : 0,
+                                       bottomTrailingRadius:item.id == items.last?.id ? 17 : 0,
+                                       topTrailingRadius:item.id == items.first?.id ? 17 : 0)
+                    .fill(Color.surface).padding(.horizontal,16)
+                    .overlay(alignment:.bottom) {
+                        if item.id != items.last?.id { Divider().padding(.horizontal,27) }
+                    }
+            )
             .swipeActions {
                 if !job.archived {
                     Button {
@@ -161,6 +177,7 @@ struct GaugePanel: View {
     }
 }
 struct Jobs: View {
+    @Environment(\.colorScheme) private var scheme
     @Binding var tab: Int
     @Binding var editing: Issue?
     @EnvironmentObject var store: Journal
@@ -228,7 +245,7 @@ struct Jobs: View {
                     } else { Button(t("cross")+" · Pro") { plans = true } }
                 } header: { Text(t("cross")) }
             }.navigationTitle(t("jobs")).toolbar { Button(t("done")) { dismiss() } }
-            .fullScreenCover(isPresented:$plans) { Plans() }
+            .fullScreenCover(isPresented:$plans) { Plans(scheme:scheme) }
             .diskNotice(store,t,active:!plans)
             .confirmationDialog(t("delete"),isPresented:$delete) {
                 Button(t("delete"),role:.destructive) {
